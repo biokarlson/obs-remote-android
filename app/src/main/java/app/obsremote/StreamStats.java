@@ -1,6 +1,5 @@
 package app.obsremote;
 
-import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -12,19 +11,16 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 
-import static app.obsremote.MainActivity.MUTED;
-import static app.obsremote.MainActivity.RED;
-import static app.obsremote.MainActivity.TEXT;
 
 final class StreamStats {
     private static final long UPDATE_INTERVAL_MS = 1000;
-    private static final int AMBER = Color.rgb(255, 197, 102);
     private static final String RECONNECTING = "OBS_WEBSOCKET_OUTPUT_RECONNECTING";
     private static final String STARTING = "OBS_WEBSOCKET_OUTPUT_STARTING";
     private static final String STOPPING = "OBS_WEBSOCKET_OUTPUT_STOPPING";
 
     final LinearLayout view;
     private final ObsConnection obs;
+    private final AppPalette palette;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable update = this::poll;
     private final TextView state;
@@ -47,20 +43,21 @@ final class StreamStats {
 
     StreamStats(MainActivity activity, ObsConnection obs) {
         this.obs = obs;
+        palette = activity.palette;
         view = activity.column();
         stacked = activity.column();
-        state = activity.text("Эфир —", 11, MUTED, true);
-        duration = activity.text("—:—:—", 12, TEXT, true);
-        skipped = activity.text("Пропуск —", 10, MUTED, false);
-        rate = activity.text("— Мбит/с", 10, MUTED, false);
-        cpu = activity.text("CPU — % · — FPS", 10, MUTED, false);
+        state = activity.text("Эфир —", 11, palette.muted(), true);
+        duration = activity.text("—:—:—", 12, palette.text(), true);
+        skipped = activity.text("Пропуск —", 10, palette.muted(), false);
+        rate = activity.text("— Мбит/с", 10, palette.muted(), false);
+        cpu = activity.text("CPU — % · — FPS", 10, palette.muted(), false);
         activity.add(stacked, state, 0);
         activity.add(stacked, duration, 2);
         activity.add(stacked, skipped, 2);
         activity.add(stacked, rate, 2);
         activity.add(stacked, cpu, 2);
         activity.add(view, stacked, 0);
-        inline = activity.text("", 10, MUTED, false);
+        inline = activity.text("", 10, palette.muted(), false);
         activity.add(view, inline, 0);
         setHorizontal(false);
     }
@@ -94,7 +91,7 @@ final class StreamStats {
         cpu.setText("CPU — % · — FPS");
         state.setText("Эфир —");
         state.setContentDescription(null);
-        state.setTextColor(MUTED);
+        state.setTextColor(palette.muted());
         renderRate();
     }
 
@@ -129,7 +126,7 @@ final class StreamStats {
                     resetStreamValues();
                     state.setText("Статус неизвестен");
                     state.setContentDescription(null);
-                    state.setTextColor(MUTED);
+                    state.setTextColor(palette.muted());
                     renderRate();
                 }
             }
@@ -214,18 +211,18 @@ final class StreamStats {
             case RECONNECTING:
                 state.setText("↻ Переподкл.");
                 state.setContentDescription("Эфир переподключается");
-                state.setTextColor(AMBER);
+                state.setTextColor(palette.amber());
                 break;
             case STARTING:
             case STOPPING:
                 state.setText(STARTING.equals(transition) ? "Запуск эфира" : "Остановка");
                 state.setContentDescription(null);
-                state.setTextColor(AMBER);
+                state.setTextColor(palette.amber());
                 break;
             default:
                 state.setText(active ? "● Эфир" : "Нет эфира");
                 state.setContentDescription(null);
-                state.setTextColor(active ? RED : MUTED);
+                state.setTextColor(active ? palette.red() : palette.muted());
                 break;
         }
     }

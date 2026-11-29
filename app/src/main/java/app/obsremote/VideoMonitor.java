@@ -39,12 +39,12 @@ final class VideoMonitor {
                                 MeasureSpec.EXACTLY));
             }
         };
-        view.setBackground(activity.shape(MainActivity.BACKGROUND));
+        view.setBackground(activity.shape(activity.palette.background()));
         view.setClipToOutline(true);
         image = new ImageView(activity);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        status = activity.text("Ожидаем сцену OBS", 14, MainActivity.MUTED, false);
+        status = activity.text("Ожидаем сцену OBS", 14, activity.palette.muted(), false);
         status.setGravity(Gravity.CENTER);
         view.addView(status, new FrameLayout.LayoutParams(-1, -1));
     }

@@ -1,0 +1,12 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_control_source_on" />
+    <item>
+        <vector android:width="30dp" android:height="30dp"
+            android:viewportWidth="24" android:viewportHeight="24">
+            <path android:strokeColor="?attr/obsControlColor" android:strokeWidth="3.7"
+                android:strokeLineCap="round" android:pathData="M3.4 3.4l17.2 17.2" />
+            <path android:strokeColor="?attr/obsSourceOffColor" android:strokeWidth="2"
+                android:strokeLineCap="round" android:pathData="M3.4 3.4l17.2 17.2" />
+        </vector>
+    </item>
+</layer-list>

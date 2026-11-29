@@ -14,7 +14,6 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -26,13 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import static app.obsremote.MainActivity.ACCENT;
-import static app.obsremote.MainActivity.BACKGROUND;
-import static app.obsremote.MainActivity.CONTROL;
-import static app.obsremote.MainActivity.GREEN_CONTROL;
-import static app.obsremote.MainActivity.MUTED;
-import static app.obsremote.MainActivity.RED_CONTROL;
-import static app.obsremote.MainActivity.TEXT;
 import static app.obsremote.ObsConnection.json;
 
 final class SceneControls {
@@ -110,8 +102,8 @@ final class SceneControls {
     private void empty(String message) {
         mixer.removeAllViews();
         video.removeAllViews();
-        ui.add(mixer, ui.text(message, 14, MUTED, false), 0);
-        ui.add(video, ui.text(message, 14, MUTED, false), 0);
+        ui.add(mixer, ui.text(message, 14, ui.palette.muted(), false), 0);
+        ui.add(video, ui.text(message, 14, ui.palette.muted(), false), 0);
     }
 
     void onEvent(String type, JSONObject data) {
@@ -314,7 +306,7 @@ final class SceneControls {
                 if (audios.containsKey(audio.name)) {
                     if (mixer.getChildCount() > 0) {
                         View divider = new View(ui);
-                        divider.setBackgroundColor(CONTROL);
+                        divider.setBackgroundColor(ui.palette.control());
                         var line = new LinearLayout.LayoutParams(-1, ui.dp(1));
                         line.setMargins(0, ui.dp(8), 0, ui.dp(8));
                         mixer.addView(divider, line);
@@ -323,17 +315,17 @@ final class SceneControls {
                 }
             }
             if (mixer.getChildCount() == 0) {
-                ui.add(mixer, ui.text("В сцене нет источников звука", 14, MUTED, false), 0);
+                ui.add(mixer, ui.text("В сцене нет источников звука", 14, ui.palette.muted(), false), 0);
             }
         }
 
         void renderVideos() {
             video.removeAllViews();
             for (VideoRow row : videos.values()) {
-                ui.add(video, row.toggle, video.getChildCount() == 0 ? 0 : 4);
+                ui.add(video, row.view, video.getChildCount() == 0 ? 0 : 4);
             }
             if (videos.isEmpty()) {
-                ui.add(video, ui.text("В сцене нет источников видео", 14, MUTED, false), 0);
+                ui.add(video, ui.text("В сцене нет источников видео", 14, ui.palette.muted(), false), 0);
             }
         }
     }
@@ -349,26 +341,32 @@ final class SceneControls {
     private final class VideoRow {
         final ItemKey key;
         final SceneDrafts.Key editKey;
-        final Switch toggle = new Switch(ui);
+        final String label;
+        final LinearLayout view = new LinearLayout(ui);
+        final ImageButton toggle = ui.iconButton(R.drawable.ic_control_source_on, "");
         boolean enabled;
         boolean busy;
         int revision;
 
         VideoRow(ItemKey key, String label, boolean initiallyEnabled) {
             this.key = key;
+            this.label = label;
             editKey = new SceneDrafts.Key("SetSceneItemEnabled", key.owner(), key.id());
             enabled = initiallyEnabled;
-            toggle.setText(label);
-            toggle.setTextSize(16);
-            toggle.setTextColor(TEXT);
-            toggle.setSwitchPadding(ui.dp(14));
-            toggle.setMinHeight(ui.dp(48));
+            view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            TextView title = ui.text(label, 16, ui.palette.text(), false);
+            title.setPadding(0, 0, ui.dp(8), 0);
+            view.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            view.addView(toggle, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+            toggle.setImageTintList(null);
+            view.setOnClickListener(row -> toggle.performClick());
             toggle.setOnClickListener(view -> {
                 if (videos.get(key) != this || busy || !ui.canEditScene()) {
                     render();
                     return;
                 }
-                boolean next = toggle.isChecked();
+                boolean next = !displayedEnabled();
                 JSONObject args = json("sceneName", key.owner(), "sceneItemId", key.id(),
                         "sceneItemEnabled", next);
                 if (staging) {
@@ -396,15 +394,23 @@ final class SceneControls {
             render();
         }
 
+        private boolean displayedEnabled() {
+            return (Boolean) effective(editKey, enabled);
+        }
+
         void render() {
-            toggle.setChecked((Boolean) effective(editKey, enabled));
+            boolean visible = displayedEnabled();
+            toggle.setImageResource(visible ? R.drawable.ic_control_source_on : R.drawable.ic_control_source_off);
+            ui.describeButton(toggle, (visible ? "Скрыть источник · " : "Показать источник · ") + label);
+            toggle.setSelected(visible);
             toggle.setEnabled(!busy);
+            toggle.setAlpha(busy ? 0.6f : 1f);
         }
     }
 
     private SeekBar volumeSlider() {
         Paint marker = new Paint(Paint.ANTI_ALIAS_FLAG);
-        marker.setColor(MUTED);
+        marker.setColor(ui.palette.muted());
         marker.setStrokeWidth(ui.dp(1));
 
         SeekBar slider = new SeekBar(ui) {
@@ -429,7 +435,7 @@ final class SceneControls {
         final SceneDrafts.Key volumeKey;
         final LinearLayout view = ui.column();
         final SeekBar slider = volumeSlider();
-        final TextView value = ui.text("", 13, MUTED, true);
+        final TextView value = ui.text("", 13, ui.palette.muted(), true);
         final ProgressBar meter = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
         final ImageButton monitor = ui.iconButton(R.drawable.ic_control_headphones, "Прослушка");
         final ImageButton mute = ui.iconButton(R.drawable.ic_control_volume_on, "Выключить звук");
@@ -454,13 +460,13 @@ final class SceneControls {
             volumeKey = new SceneDrafts.Key("SetInputVolume", name, -1);
             LinearLayout header = new LinearLayout(ui);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = ui.text(name, 16, TEXT, true);
+            TextView title = ui.text(name, 16, ui.palette.text(), true);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             meter.setMax(60);
-            meter.setProgressTintList(ColorStateList.valueOf(ACCENT));
-            meter.setProgressBackgroundTintList(ColorStateList.valueOf(CONTROL));
+            meter.setProgressTintList(ColorStateList.valueOf(ui.palette.accent()));
+            meter.setProgressBackgroundTintList(ColorStateList.valueOf(ui.palette.control()));
             var meterSize = new LinearLayout.LayoutParams(ui.dp(54), ui.dp(6));
             meterSize.setMarginStart(ui.dp(8));
             header.addView(meter, meterSize);
@@ -529,8 +535,9 @@ final class SceneControls {
             mute.setImageResource(silent ? R.drawable.ic_control_volume_off : R.drawable.ic_control_volume_on);
             ui.describeButton(mute, (displayedMute == null ? "Статус звука неизвестен"
                     : silent ? "Включить звук" : "Выключить звук") + " · " + name);
-            int muteBackground = displayedMute == null ? CONTROL : silent ? RED_CONTROL : GREEN_CONTROL;
-            ui.styleIconButton(mute, muteBackground, TEXT);
+            int muteBackground = displayedMute == null ? ui.palette.control()
+                    : silent ? ui.palette.redControl() : ui.palette.greenControl();
+            ui.styleIconButton(mute, muteBackground, ui.palette.text());
 
             String displayedMonitor = (String) effective(monitorKey, monitorType);
             boolean listening = MONITOR_ONLY.equals(displayedMonitor)
@@ -539,7 +546,8 @@ final class SceneControls {
             monitor.setSelected(listening);
             ui.describeButton(monitor, (displayedMonitor == null ? "Статус прослушки неизвестен"
                     : listening ? "Отключить прослушку в OBS" : "Включить прослушку в OBS") + " · " + name);
-            ui.styleIconButton(monitor, listening ? ACCENT : CONTROL, listening ? BACKGROUND : TEXT);
+            ui.styleIconButton(monitor, listening ? ui.palette.accent() : ui.palette.control(),
+                    listening ? ui.palette.background() : ui.palette.text());
         }
 
         void showDb(double db) {

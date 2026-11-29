@@ -64,7 +64,7 @@ public final class QrScannerActivity extends ComponentActivity {
     private void createView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(MainActivity.BACKGROUND);
+        root.setBackgroundColor(getColor(R.color.dark_background));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {

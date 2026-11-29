@@ -1,11 +1,27 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#101318</item>
-        <item name="android:statusBarColor">#101318</item>
-        <item name="android:navigationBarColor">#101318</item>
-        <item name="android:colorAccent">#B7F881</item>
+        <item name="android:windowBackground">@color/dark_background</item>
+        <item name="android:statusBarColor">@color/dark_background</item>
+        <item name="android:navigationBarColor">@color/dark_background</item>
+        <item name="android:colorAccent">@color/dark_accent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="obsControlColor">@color/dark_control</item>
+        <item name="obsTextColor">@color/dark_text</item>
+        <item name="obsSourceOffColor">#FF515D</item>
+    </style>
+
+    <style name="AppThemeLight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/light_background</item>
+        <item name="android:statusBarColor">@color/light_background</item>
+        <item name="android:navigationBarColor">@color/light_background</item>
+        <item name="android:colorAccent">@color/light_accent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="obsControlColor">@color/light_control</item>
+        <item name="obsTextColor">@color/light_text</item>
+        <item name="obsSourceOffColor">#A32231</item>
     </style>
 </resources>

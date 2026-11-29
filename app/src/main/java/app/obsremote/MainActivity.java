@@ -43,6 +43,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import okhttp3.HttpUrl;
 
@@ -50,17 +51,15 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private static final int SCAN_OBS_QR = 100;
     private static final long[] RECONNECT_DELAYS_MS = {1000, 2000, 4000};
     private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
+    private static final String LIGHT_THEME = "lightTheme";
     private static final Uri PROJECT_URL = Uri.parse("https://github.com/biokarlson/obs-remote-android");
-    static final int BACKGROUND = Color.rgb(16, 19, 24);
-    private static final int SURFACE = Color.rgb(27, 32, 40);
-    static final int CONTROL = Color.rgb(39, 46, 57);
-    static final int TEXT = Color.rgb(244, 246, 249);
-    static final int MUTED = Color.rgb(169, 181, 198);
-    static final int ACCENT = Color.rgb(183, 248, 129);
-    static final int RED = Color.rgb(255, 158, 156);
-    static final int RED_CONTROL = Color.rgb(94, 42, 48);
-    static final int GREEN_CONTROL = Color.rgb(43, 91, 65);
 
+    private record SettingsState(String host, String port, String password, boolean secure,
+                                 int scrollY, ConnectionProfiles.Profile target,
+                                 boolean targetRemembered, boolean reconnect) {}
+
+    AppPalette palette;
+    private SettingsState settingsBeforeThemeChange;
     private final List<String> scenes = new ArrayList<>();
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private final Runnable retryConnection = () -> startConnection(this.automaticAttempt);
@@ -134,13 +133,17 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        var preferences = getPreferences(MODE_PRIVATE);
+        boolean light = preferences.getBoolean(LIGHT_THEME, false);
+        setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        palette = AppPalette.create(this, light);
         obs = new ObsConnection(this);
-        profiles = new ConnectionProfiles(getPreferences(MODE_PRIVATE));
-        doubleTapScenes = getPreferences(MODE_PRIVATE).getBoolean(DOUBLE_TAP_SCENES, true);
+        profiles = new ConnectionProfiles(preferences);
+        doubleTapScenes = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
 
         LinearLayout screen = column();
-        screen.setBackgroundColor(BACKGROUND);
+        screen.setBackgroundColor(palette.background());
         screen.setFocusableInTouchMode(true);
         screen.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -158,19 +161,31 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             getWindow().setDecorFitsSystemWindows(false);
         }
         setContentView(screen);
+        if (light) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                var insets = getWindow().getInsetsController();
+                if (insets != null) {
+                    int appearance = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    insets.setSystemBarsAppearance(appearance, appearance);
+                }
+            } else {
+                View decor = getWindow().getDecorView();
+                decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            }
+        }
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(4), dp(12), dp(4));
         connectionDot = new View(this);
-        GradientDrawable dot = shape(ACCENT);
+        GradientDrawable dot = shape(palette.accent());
         dot.setShape(GradientDrawable.OVAL);
         connectionDot.setBackground(dot);
         connectionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         var dotSize = new LinearLayout.LayoutParams(dp(9), dp(9));
         dotSize.setMarginEnd(dp(8));
         header.addView(connectionDot, dotSize);
-        title = text("OBS Remote", 29, TEXT, true);
+        title = text("OBS Remote", 29, palette.text(), true);
         title.setLetterSpacing(-0.035f);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         navigation = iconButton(R.drawable.ic_control_settings, "Настройки");
@@ -188,7 +203,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         header.addView(studioButton, studioIcon);
         add(screen, header, 0);
 
-        message = text("", 14, RED, false);
+        message = text("", 14, palette.red(), false);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         message.setVisibility(View.GONE);
         message.setPadding(dp(12), 0, dp(12), dp(6));
@@ -201,14 +216,14 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         monitorRow = new LinearLayout(this);
         monitorRow.setGravity(Gravity.CENTER_VERTICAL);
         previewPanel = column();
-        add(previewPanel, text("Предпросмотр", 11, ACCENT, true), 0);
+        add(previewPanel, text("Предпросмотр", 11, palette.accent(), true), 0);
         add(previewPanel, previewMonitor.view, 0);
         previewPanel.setVisibility(View.GONE);
         var previewSize = new LinearLayout.LayoutParams(0, -2, 1);
         previewSize.setMarginEnd(dp(8));
         monitorRow.addView(previewPanel, previewSize);
         programPanel = column();
-        programLabel = text("Эфир", 11, RED, true);
+        programLabel = text("Эфир", 11, palette.red(), true);
         programLabel.setVisibility(View.GONE);
         add(programPanel, programLabel, 0);
         add(programPanel, monitor.view, 0);
@@ -237,20 +252,20 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             thumbnails.schedule();
         });
         sceneGrid = dashboardCard(0);
-        draftLabel = text("", 12, ACCENT, false);
+        draftLabel = text("", 12, palette.accent(), false);
         draftLabel.setVisibility(View.GONE);
         add(dashboard, draftLabel, 4);
-        LinearLayout mixer = dashboardCard(8);
-        LinearLayout video = dashboardCard(8);
+        LinearLayout mixer = dashboardControls("Микшер");
+        LinearLayout video = dashboardControls("Источники");
         sourceControls = new SceneControls(this, obs, mixer, video);
 
         settings = column();
         add(content, settings, 0);
         LinearLayout connection = card();
         add(settings, connection, 0);
-        add(connection, text("Подключение к OBS", 20, TEXT, true), 0);
+        add(connection, text("Подключение к OBS", 20, palette.text(), true), 0);
         qrButton = button("Сканировать QR OBS");
-        styleButton(qrButton, CONTROL, TEXT);
+        styleButton(qrButton, palette.control(), palette.text());
         qrButton.setOnClickListener(view -> scanQr());
         add(connection, qrButton, 12);
 
@@ -278,6 +293,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         add(connection, connectionButton, 14);
 
         addSceneTapSettings();
+        LinearLayout appearance = section(settings, "Тема", 16);
+        addChoices(appearance, "Тёмная", "Светлая", !light, dark -> changeTheme(!dark));
         history = section(settings, "Последние подключения", 16);
         var recent = profiles.recent();
         if (!recent.isEmpty()) {
@@ -293,7 +310,17 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
         screen.requestFocus();
         settingsOpen = savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen");
-        if (!settingsOpen && !recent.isEmpty() && recent.get(0).password() != null) {
+        if (getLastNonConfigurationInstance() instanceof SettingsState previous) {
+            settingsOpen = true;
+            host.setText(previous.host());
+            port.setText(previous.port());
+            password.setText(previous.password());
+            secure.setChecked(previous.secure());
+            target = previous.target();
+            targetRemembered = previous.targetRemembered();
+            resumeConnection = previous.reconnect();
+            scroll.post(() -> scroll.scrollTo(0, previous.scrollY()));
+        } else if (!settingsOpen && !recent.isEmpty() && recent.get(0).password() != null) {
             target = recent.get(0);
             targetRemembered = true;
         }
@@ -307,19 +334,30 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         return block;
     }
 
+    private LinearLayout dashboardControls(String heading) {
+        LinearLayout block = dashboardCard(8);
+        TextView label = text(heading, 10, palette.muted(), true);
+        label.setGravity(Gravity.START);
+        add(block, label, 0);
+        LinearLayout body = column();
+        add(block, body, 2);
+        return body;
+    }
+
     private void addVersionFooter() {
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER_VERTICAL);
-        TextView version = text("Версия " + BuildConfig.VERSION_NAME, 13, MUTED, false);
+        TextView version = text("Версия " + BuildConfig.VERSION_NAME, 13, palette.muted(), false);
         footer.addView(version, new LinearLayout.LayoutParams(0, -2, 1));
         Button github = button("GitHub");
         github.setTextSize(13);
         var external = getDrawable(R.drawable.ic_control_external);
-        external.setBounds(0, 0, dp(16), dp(16));
+        external.setBounds(0, 0, dp(18), dp(18));
         github.setCompoundDrawablePadding(dp(6));
         github.setCompoundDrawablesRelative(null, null, external, null);
+        github.setCompoundDrawableTintList(ColorStateList.valueOf(palette.text()));
         describeButton(github, "Открыть исходный код OBS Remote на GitHub");
-        styleButton(github, CONTROL, TEXT);
+        styleButton(github, palette.control(), palette.text());
         github.setOnClickListener(view -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, PROJECT_URL));
@@ -333,29 +371,56 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private void addSceneTapSettings() {
         LinearLayout body = section(settings, "Переключение сцен", 16);
-        RadioGroup choices = new RadioGroup(this);
-        choices.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton doubleTap = new RadioButton(this);
-        doubleTap.setId(View.generateViewId());
-        doubleTap.setText("Двойное");
-        RadioButton singleTap = new RadioButton(this);
-        singleTap.setId(View.generateViewId());
-        singleTap.setText("Одинарное");
-        choices.addView(doubleTap, new RadioGroup.LayoutParams(0, -2, 1));
-        choices.addView(singleTap, new RadioGroup.LayoutParams(0, -2, 1));
-        choices.check(doubleTapScenes ? doubleTap.getId() : singleTap.getId());
-        choices.setOnCheckedChangeListener((group, checkedId) -> {
-            doubleTapScenes = checkedId == doubleTap.getId();
-            getPreferences(MODE_PRIVATE).edit().putBoolean(DOUBLE_TAP_SCENES, doubleTapScenes).apply();
+        add(body, text("В обычном режиме", 12, palette.muted(), false), 0);
+        addChoices(body, "Двойное", "Одинарное", doubleTapScenes, doubleTap -> {
+            doubleTapScenes = doubleTap;
+            getPreferences(MODE_PRIVATE).edit().putBoolean(DOUBLE_TAP_SCENES, doubleTap).apply();
             clearSceneTap();
         });
+    }
+
+    private void addChoices(LinearLayout body, String firstLabel, String secondLabel,
+                            boolean firstSelected, Consumer<Boolean> onChanged) {
+        RadioGroup choices = new RadioGroup(this);
+        choices.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton first = radioButton(firstLabel);
+        RadioButton second = radioButton(secondLabel);
+        choices.addView(first, new RadioGroup.LayoutParams(0, -2, 1));
+        choices.addView(second, new RadioGroup.LayoutParams(0, -2, 1));
+        choices.check(firstSelected ? first.getId() : second.getId());
+        choices.setOnCheckedChangeListener((group, checkedId) ->
+                onChanged.accept(checkedId == first.getId()));
         add(body, choices, 0);
+    }
+
+    private RadioButton radioButton(String label) {
+        RadioButton choice = new RadioButton(this);
+        choice.setId(View.generateViewId());
+        choice.setText(label);
+        choice.setMinHeight(dp(48));
+        return choice;
+    }
+
+    private void changeTheme(boolean light) {
+        if (settingsBeforeThemeChange != null) {
+            return;
+        }
+        settingsBeforeThemeChange = new SettingsState(host.getText().toString(), port.getText().toString(),
+                password.getText().toString(), secure.isChecked(), scroll.getScrollY(), target,
+                targetRemembered, connected || connecting || retryScheduled);
+        getPreferences(MODE_PRIVATE).edit().putBoolean(LIGHT_THEME, light).apply();
+        recreate();
+    }
+
+    @Override
+    public Object onRetainNonConfigurationInstance() {
+        return settingsBeforeThemeChange;
     }
 
     private LinearLayout section(LinearLayout page, String heading, int top) {
         LinearLayout card = card();
         add(page, card, top);
-        add(card, text(heading, 20, TEXT, true), 0);
+        add(card, text(heading, 20, palette.text(), true), 0);
         LinearLayout body = column();
         add(card, body, 12);
         return body;
@@ -431,13 +496,13 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private void renderHistory(List<ConnectionProfiles.Profile> recent) {
         history.removeAllViews();
         if (recent.isEmpty()) {
-            add(history, text("Успешных подключений пока нет", 14, MUTED, false), 0);
+            add(history, text("Успешных подключений пока нет", 14, palette.muted(), false), 0);
         }
         for (ConnectionProfiles.Profile profile : recent) {
             Button entry = button(profile.label());
             entry.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             entry.setPadding(dp(12), 0, dp(12), 0);
-            styleButton(entry, CONTROL, TEXT);
+            styleButton(entry, palette.control(), palette.text());
             entry.setOnClickListener(view -> {
                 if (connecting || retryScheduled) {
                     return;
@@ -824,14 +889,14 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         boolean connectionPending = connecting || retryScheduled;
         connectionDot.setVisibility(connected ? View.VISIBLE : View.GONE);
         connectionButton.setText(connected ? "Отключиться" : connectionPending ? "Отменить" : "Подключиться");
-        styleButton(connectionButton, connected || connectionPending ? CONTROL : ACCENT,
-                connected || connectionPending ? TEXT : BACKGROUND);
+        styleButton(connectionButton, connected || connectionPending ? palette.control() : palette.accent(),
+                connected || connectionPending ? palette.text() : palette.background());
         host.setEnabled(!connectionPending && !connected);
         port.setEnabled(!connectionPending && !connected);
         password.setEnabled(!connectionPending && !connected);
         secure.setEnabled(!connectionPending && !connected);
         qrButton.setEnabled(!connectionPending && !connected);
-        styleButton(qrButton, CONTROL, TEXT);
+        styleButton(qrButton, palette.control(), palette.text());
         title.setText(settingsOpen ? "Настройки" : "OBS Remote");
         title.setContentDescription(title.getText() + (connected ? " · Подключено"
                 : connectionPending ? " · Подключение" : " · Не подключено"));
@@ -852,7 +917,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         studioButton.setEnabled(connected && !collectionChanging && !studioModeBusy && !sceneBusy);
         studioButton.setSelected(enabled);
         describeButton(studioButton, enabled ? "Выключить режим студии" : "Включить режим студии");
-        styleIconButton(studioButton, enabled ? GREEN_CONTROL : CONTROL, enabled ? ACCENT : TEXT);
+        styleIconButton(studioButton, enabled ? palette.greenControl() : palette.control(),
+                enabled ? palette.accent() : palette.text());
     }
 
     private void renderOutputIcon() {
@@ -868,7 +934,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         describeButton(outputsButton, streaming && writing ? "Эфир и запись активны"
                 : streaming ? "Эфир и запись · Идёт эфир"
                 : writing ? "Эфир и запись · Идёт запись" : "Эфир и запись");
-        styleIconButton(outputsButton, active ? RED_CONTROL : CONTROL, RED);
+        styleIconButton(outputsButton, active ? palette.redControl() : palette.control(), palette.red());
     }
 
     private void refreshScenes() {
@@ -944,15 +1010,15 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             } else if (connecting || retryScheduled) {
                 status = targetRemembered ? "Восстанавливаем связь с OBS…" : "Подключаемся к OBS…";
             }
-            add(sceneGrid, text(status, 14, MUTED, false), 0);
+            add(sceneGrid, text(status, 14, palette.muted(), false), 0);
             return;
         }
         if (scenes.isEmpty()) {
             if (scenesLoaded) {
-                add(sceneGrid, text("В OBS нет сцен", 15, MUTED, false), 4);
+                add(sceneGrid, text("В OBS нет сцен", 15, palette.muted(), false), 4);
             } else {
                 Button reload = button(sceneListRefreshing ? "Загружаем сцены…" : "Обновить сцены");
-                styleButton(reload, CONTROL, TEXT);
+                styleButton(reload, palette.control(), palette.text());
                 reload.setEnabled(connected && !sceneListRefreshing);
                 reload.setOnClickListener(view -> refreshScenes());
                 add(sceneGrid, reload, 4);
@@ -987,19 +1053,19 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         boolean onAir = scene.equals(currentScene);
         boolean selected = scene.equals(studio ? previewScene : currentScene);
         FrameLayout tile = new FrameLayout(this);
-        tile.setBackground(shape(studio && onAir ? Color.RED : selected ? ACCENT : CONTROL));
+        tile.setBackground(shape(studio && onAir ? Color.RED : selected ? palette.accent() : palette.control()));
         tile.setClipToOutline(true);
         tile.setPadding(dp(2), dp(2), dp(2), dp(2));
         FrameLayout surface = tile;
         if (studio && onAir && selected) {
             surface = new FrameLayout(this);
-            surface.setBackground(shape(ACCENT));
+            surface.setBackground(shape(palette.accent()));
             surface.setPadding(dp(2), dp(2), dp(2), dp(2));
             tile.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         }
         ImageView thumbnail = new ImageView(this);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumbnail.setBackground(shape(CONTROL));
+        thumbnail.setBackground(shape(palette.control()));
         thumbnail.setClipToOutline(true);
         surface.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
         thumbnails.bind(scene, thumbnail);
@@ -1009,7 +1075,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         select.setPadding(dp(10), dp(5), dp(10), dp(8));
         select.setMaxLines(2);
         select.setEllipsize(TextUtils.TruncateAt.END);
-        select.setTextColor(selected ? ACCENT : TEXT);
+        select.setTextColor(getColor(selected ? R.color.dark_accent : R.color.dark_text));
         select.setSelected(selected);
         select.setEnabled(canEditScene() && (studio || !selected));
         String role = studio && onAir ? selected ? ", эфир и предпросмотр" : ", в эфире"
@@ -1052,7 +1118,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         } else {
             pendingSceneTile = tile;
             firstSceneTapAt = now;
-            tile.setBackground(shape(MUTED));
+            tile.setBackground(shape(palette.muted()));
             connectionHandler.postDelayed(clearSceneTap, timeout);
         }
     }
@@ -1131,7 +1197,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private void clearSceneTap() {
         connectionHandler.removeCallbacks(clearSceneTap);
         if (pendingSceneTile != null) {
-            pendingSceneTile.setBackground(shape(CONTROL));
+            pendingSceneTile.setBackground(shape(palette.control()));
             pendingSceneTile = null;
         }
     }
@@ -1157,7 +1223,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         private final String type;
         private final String runningLabel;
         private final LinearLayout row = column();
-        private final TextView status = text("", 14, MUTED, false);
+        private final TextView status = text("", 14, palette.muted(), false);
         private final Button action = button("");
         private Boolean active;
         private boolean busy;
@@ -1169,7 +1235,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             this.label = label;
             this.type = type;
             this.runningLabel = runningLabel;
-            add(row, text(label, 17, TEXT, true), 0);
+            add(row, text(label, 17, palette.text(), true), 0);
             add(row, status, 4);
             add(row, action, 8);
             action.setOnClickListener(view -> {
@@ -1260,11 +1326,11 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
                 statusLabel = detail;
             }
             status.setText(statusLabel);
-            status.setTextColor(running ? ACCENT : MUTED);
+            status.setTextColor(running ? palette.accent() : palette.muted());
             action.setText(active == null ? "Обновить статус"
                     : (running ? "Остановить " : "Начать ") + label.toLowerCase(java.util.Locale.ROOT));
             action.setEnabled(!busy && !transitioning);
-            styleButton(action, CONTROL, running ? RED : TEXT);
+            styleButton(action, palette.control(), running ? palette.red() : palette.text());
             renderOutputIcon();
         }
     }
@@ -1286,7 +1352,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private LinearLayout card() {
         LinearLayout layout = column();
-        layout.setBackground(shape(SURFACE));
+        layout.setBackground(shape(palette.surface()));
         layout.setPadding(dp(16), dp(16), dp(16), dp(16));
         return layout;
     }
@@ -1314,9 +1380,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         field.setInputType(type);
         field.setHint(hint);
         field.setTextSize(16);
-        field.setTextColor(TEXT);
-        field.setHintTextColor(MUTED);
-        field.setBackground(shape(BACKGROUND));
+        field.setTextColor(palette.text());
+        field.setHintTextColor(palette.muted());
+        field.setBackground(shape(palette.background()));
         field.setPadding(dp(14), dp(10), dp(14), dp(10));
         field.setMinHeight(dp(52));
         return field;
@@ -1342,7 +1408,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         icon.setStateListAnimator(null);
         icon.setPadding(0, 0, 0, 0);
         describeButton(icon, description);
-        styleIconButton(icon, CONTROL, TEXT);
+        styleIconButton(icon, palette.control(), palette.text());
         return icon;
     }
 
