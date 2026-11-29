@@ -240,9 +240,6 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         LinearLayout.LayoutParams monitorSize = new LinearLayout.LayoutParams(-1, -2);
         monitorSize.setMargins(dp(12), 0, dp(12), dp(6));
         add(monitorArea, monitorRow, 0);
-        draftLabel = text("Дважды нажмите сцену для эфира", 12, palette.muted(), false);
-        draftLabel.setVisibility(View.GONE);
-        add(monitorArea, draftLabel, 4);
         screen.addView(monitorArea, monitorSize);
 
         scroll = new ScrollView(this);
@@ -260,7 +257,13 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             clearSceneTap();
             thumbnails.schedule();
         });
-        sceneGrid = dashboardCard(0);
+        LinearLayout scenesCard = dashboardCard(0);
+        sceneGrid = column();
+        add(scenesCard, sceneGrid, 0);
+        draftLabel = text("Дважды нажмите сцену для эфира", 12, palette.muted(), false);
+        draftLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        draftLabel.setVisibility(View.GONE);
+        add(scenesCard, draftLabel, 4);
         LinearLayout mixer = dashboardControls("Микшер");
         LinearLayout video = dashboardControls("Источники");
         sourceControls = new SceneControls(this, obs, mixer, video);
@@ -466,9 +469,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         ((ViewGroup) streamStats.view.getParent()).removeView(streamStats.view);
         streamStats.setHorizontal(enabled);
         if (enabled) {
-            var statsSize = new LinearLayout.LayoutParams(-1, -2);
-            statsSize.topMargin = dp(4);
-            monitorArea.addView(streamStats.view, 1, statsSize);
+            add(monitorArea, streamStats.view, 4);
         } else {
             var statsSize = new LinearLayout.LayoutParams(0, -2, 1);
             statsSize.setMarginStart(dp(8));
