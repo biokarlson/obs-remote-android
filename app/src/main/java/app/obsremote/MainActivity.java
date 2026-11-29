@@ -29,6 +29,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -110,13 +111,13 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private EditText password;
     private Switch secure;
     private TextView title;
-    private TextView connectionDot;
+    private View connectionDot;
     private TextView message;
     private Button connectionButton;
-    private Button navigation;
+    private ImageButton navigation;
     private Button qrButton;
-    private Button outputsButton;
-    private Button studioButton;
+    private ImageButton outputsButton;
+    private ImageButton studioButton;
     private LinearLayout outputs;
     private LinearLayout settings;
     private LinearLayout history;
@@ -161,23 +162,26 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(4), dp(12), dp(4));
-        connectionDot = text("🟢", 13, ACCENT, false);
+        connectionDot = new View(this);
+        GradientDrawable dot = shape(ACCENT);
+        dot.setShape(GradientDrawable.OVAL);
+        connectionDot.setBackground(dot);
         connectionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        var dotSize = new LinearLayout.LayoutParams(-2, -2);
-        dotSize.setMarginEnd(dp(6));
+        var dotSize = new LinearLayout.LayoutParams(dp(9), dp(9));
+        dotSize.setMarginEnd(dp(8));
         header.addView(connectionDot, dotSize);
         title = text("OBS Remote", 29, TEXT, true);
         title.setLetterSpacing(-0.035f);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        navigation = iconButton("⚙️", "Настройки");
+        navigation = iconButton(R.drawable.ic_control_settings, "Настройки");
         navigation.setOnClickListener(view -> setPage(!settingsOpen));
         header.addView(navigation, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        outputsButton = iconButton("🔴", "Эфир и запись");
+        outputsButton = iconButton(R.drawable.ic_control_broadcast, "Эфир и запись");
         outputsButton.setOnClickListener(view -> showOutputs());
         LinearLayout.LayoutParams outputIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
         outputIcon.setMarginStart(dp(6));
         header.addView(outputsButton, outputIcon);
-        studioButton = iconButton("🖥️", "Режим студии");
+        studioButton = iconButton(R.drawable.ic_control_studio, "Режим студии");
         studioButton.setOnClickListener(view -> toggleStudioMode());
         var studioIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
         studioIcon.setMarginStart(dp(6));
@@ -308,8 +312,12 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         footer.setGravity(Gravity.CENTER_VERTICAL);
         TextView version = text("Версия " + BuildConfig.VERSION_NAME, 13, MUTED, false);
         footer.addView(version, new LinearLayout.LayoutParams(0, -2, 1));
-        Button github = button("GitHub ↗");
+        Button github = button("GitHub");
         github.setTextSize(13);
+        var external = getDrawable(R.drawable.ic_control_external);
+        external.setBounds(0, 0, dp(16), dp(16));
+        github.setCompoundDrawablePadding(dp(6));
+        github.setCompoundDrawablesRelative(null, null, external, null);
         describeButton(github, "Открыть исходный код OBS Remote на GitHub");
         styleButton(github, CONTROL, TEXT);
         github.setOnClickListener(view -> {
@@ -827,7 +835,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         title.setText(settingsOpen ? "Настройки" : "OBS Remote");
         title.setContentDescription(title.getText() + (connected ? " · Подключено"
                 : connectionPending ? " · Подключение" : " · Не подключено"));
-        navigation.setText(settingsOpen ? "‹" : "⚙️");
+        navigation.setImageResource(settingsOpen ? R.drawable.ic_control_back : R.drawable.ic_control_settings);
         describeButton(navigation, settingsOpen ? "На главную" : "Настройки");
         dashboard.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
         monitorArea.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
@@ -844,7 +852,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         studioButton.setEnabled(connected && !collectionChanging && !studioModeBusy && !sceneBusy);
         studioButton.setSelected(enabled);
         describeButton(studioButton, enabled ? "Выключить режим студии" : "Включить режим студии");
-        styleButton(studioButton, enabled ? GREEN_CONTROL : CONTROL, TEXT);
+        styleIconButton(studioButton, enabled ? GREEN_CONTROL : CONTROL, enabled ? ACCENT : TEXT);
     }
 
     private void renderOutputIcon() {
@@ -860,7 +868,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         describeButton(outputsButton, streaming && writing ? "Эфир и запись активны"
                 : streaming ? "Эфир и запись · Идёт эфир"
                 : writing ? "Эфир и запись · Идёт запись" : "Эфир и запись");
-        styleButton(outputsButton, active ? RED_CONTROL : CONTROL, TEXT);
+        styleIconButton(outputsButton, active ? RED_CONTROL : CONTROL, RED);
     }
 
     private void refreshScenes() {
@@ -1327,26 +1335,33 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         return button;
     }
 
-    Button iconButton(String glyph, String description) {
-        Button icon = button(glyph);
-        icon.setTextSize(20);
-        icon.setMinWidth(0);
-        icon.setMinimumWidth(0);
-        icon.setMinHeight(0);
-        icon.setGravity(Gravity.CENTER);
+    ImageButton iconButton(int drawable, String description) {
+        ImageButton icon = new ImageButton(this);
+        icon.setImageResource(drawable);
+        icon.setScaleType(ImageView.ScaleType.CENTER);
+        icon.setStateListAnimator(null);
         icon.setPadding(0, 0, 0, 0);
         describeButton(icon, description);
-        styleButton(icon, CONTROL, TEXT);
+        styleIconButton(icon, CONTROL, TEXT);
         return icon;
     }
 
-    void describeButton(Button button, String description) {
+    void describeButton(View button, String description) {
         button.setContentDescription(description);
         button.setTooltipText(description);
     }
 
     void styleButton(Button button, int fill, int color) {
         button.setTextColor(color);
+        styleControlBackground(button, fill);
+    }
+
+    void styleIconButton(ImageButton button, int fill, int color) {
+        button.setImageTintList(ColorStateList.valueOf(color));
+        styleControlBackground(button, fill);
+    }
+
+    private void styleControlBackground(View button, int fill) {
         button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.6f);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA),
                 shape(fill), null));

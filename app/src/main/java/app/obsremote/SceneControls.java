@@ -10,7 +10,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
@@ -431,8 +431,8 @@ final class SceneControls {
         final SeekBar slider = volumeSlider();
         final TextView value = ui.text("", 13, MUTED, true);
         final ProgressBar meter = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
-        final Button monitor = ui.iconButton("🎧", "Прослушка");
-        final Button mute = ui.iconButton("🔇", "Выключить звук");
+        final ImageButton monitor = ui.iconButton(R.drawable.ic_control_headphones, "Прослушка");
+        final ImageButton mute = ui.iconButton(R.drawable.ic_control_volume_on, "Выключить звук");
         final Runnable sendVolume = this::sendVolume;
         double db = -100;
         double peak;
@@ -508,7 +508,7 @@ final class SceneControls {
             render();
         }
 
-        private void addMixerIcon(LinearLayout header, Button icon) {
+        private void addMixerIcon(LinearLayout header, ImageButton icon) {
             var size = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48));
             size.setMarginStart(ui.dp(5));
             header.addView(icon, size);
@@ -526,11 +526,11 @@ final class SceneControls {
             boolean silent = Boolean.TRUE.equals(displayedMute);
             mute.setEnabled(displayedMute != null && !muteBusy);
             mute.setSelected(silent);
-            mute.setText(silent ? "🔇" : "🔊");
+            mute.setImageResource(silent ? R.drawable.ic_control_volume_off : R.drawable.ic_control_volume_on);
             ui.describeButton(mute, (displayedMute == null ? "Статус звука неизвестен"
                     : silent ? "Включить звук" : "Выключить звук") + " · " + name);
             int muteBackground = displayedMute == null ? CONTROL : silent ? RED_CONTROL : GREEN_CONTROL;
-            ui.styleButton(mute, muteBackground, TEXT);
+            ui.styleIconButton(mute, muteBackground, TEXT);
 
             String displayedMonitor = (String) effective(monitorKey, monitorType);
             boolean listening = MONITOR_ONLY.equals(displayedMonitor)
@@ -539,7 +539,7 @@ final class SceneControls {
             monitor.setSelected(listening);
             ui.describeButton(monitor, (displayedMonitor == null ? "Статус прослушки неизвестен"
                     : listening ? "Отключить прослушку в OBS" : "Включить прослушку в OBS") + " · " + name);
-            ui.styleButton(monitor, listening ? ACCENT : CONTROL, listening ? BACKGROUND : TEXT);
+            ui.styleIconButton(monitor, listening ? ACCENT : CONTROL, listening ? BACKGROUND : TEXT);
         }
 
         void showDb(double db) {
