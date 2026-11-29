@@ -53,6 +53,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private static final int SCAN_OBS_QR = 100;
     private static final int ICON_TOUCH_SIZE = 48;
     private static final float ICON_BUTTON_SIZE = 43.2f;
+    private static final int PREVIEW_FRAME = 0xFF185D36;
+    private static final int PROGRAM_FRAME = 0xFF7D1D24;
     private static final long[] RECONNECT_DELAYS_MS = {1000, 2000, 4000};
     private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
     private static final String LIGHT_THEME = "lightTheme";
@@ -213,8 +215,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         message.setPadding(dp(12), 0, dp(12), dp(6));
         add(screen, message, 0);
 
-        monitor = new VideoMonitor(this, obs);
-        previewMonitor = new VideoMonitor(this, obs);
+        monitor = new VideoMonitor(this, obs, PROGRAM_FRAME);
+        previewMonitor = new VideoMonitor(this, obs, PREVIEW_FRAME);
         streamStats = new StreamStats(this, obs);
         monitorArea = column();
         monitorRow = new LinearLayout(this);
@@ -227,7 +229,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         previewSize.setMarginEnd(dp(8));
         monitorRow.addView(previewPanel, previewSize);
         programPanel = column();
-        programLabel = text("Эфир", 11, palette.red(), true);
+        programLabel = text("Эфир", 11, Color.RED, true);
         programLabel.setVisibility(View.GONE);
         add(programPanel, programLabel, 0);
         add(programPanel, monitor.view, 0);
@@ -238,6 +240,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         LinearLayout.LayoutParams monitorSize = new LinearLayout.LayoutParams(-1, -2);
         monitorSize.setMargins(dp(12), 0, dp(12), dp(6));
         add(monitorArea, monitorRow, 0);
+        draftLabel = text("Дважды нажмите сцену для эфира", 12, palette.muted(), false);
+        draftLabel.setVisibility(View.GONE);
+        add(monitorArea, draftLabel, 4);
         screen.addView(monitorArea, monitorSize);
 
         scroll = new ScrollView(this);
@@ -256,9 +261,6 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             thumbnails.schedule();
         });
         sceneGrid = dashboardCard(0);
-        draftLabel = text("", 12, palette.accent(), false);
-        draftLabel.setVisibility(View.GONE);
-        add(dashboard, draftLabel, 4);
         LinearLayout mixer = dashboardControls("Микшер");
         LinearLayout video = dashboardControls("Источники");
         sourceControls = new SceneControls(this, obs, mixer, video);
@@ -464,7 +466,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         ((ViewGroup) streamStats.view.getParent()).removeView(streamStats.view);
         streamStats.setHorizontal(enabled);
         if (enabled) {
-            add(monitorArea, streamStats.view, 4);
+            var statsSize = new LinearLayout.LayoutParams(-1, -2);
+            statsSize.topMargin = dp(4);
+            monitorArea.addView(streamStats.view, 1, statsSize);
         } else {
             var statsSize = new LinearLayout.LayoutParams(0, -2, 1);
             statsSize.setMarginStart(dp(8));
@@ -483,11 +487,10 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     }
 
     private void updateDraftLabel() {
-        boolean dirty = Boolean.TRUE.equals(studioMode) && sourceControls.drafts.hasEdits(previewScene);
-        draftLabel.setVisibility(dirty ? View.VISIBLE : View.GONE);
-        if (dirty) {
-            draftLabel.setText("Черновик · дважды нажмите сцену для эфира");
-        }
+        boolean studio = Boolean.TRUE.equals(studioMode);
+        boolean dirty = studio && sourceControls.drafts.hasEdits(previewScene);
+        draftLabel.setVisibility(studio ? View.VISIBLE : View.GONE);
+        draftLabel.setTextColor(dirty ? palette.accent() : palette.muted());
     }
 
     private void fillProfile(ConnectionProfiles.Profile profile) {
@@ -773,6 +776,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
                 break;
             case "SceneNameChanged":
                 sourceControls.drafts.clear();
+                updateDraftLabel();
                 sourceControls.refreshSoon();
                 refreshScenes();
                 break;
@@ -780,6 +784,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             case "SceneRemoved":
                 if (type.equals("SceneRemoved")) {
                     sourceControls.drafts.clear(data.optString("sceneName"));
+                    updateDraftLabel();
                 }
                 thumbnails.invalidate(data.optString("sceneName"));
                 refreshScenes();
@@ -938,7 +943,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         describeButton(outputsButton, streaming && writing ? "Эфир и запись активны"
                 : streaming ? "Эфир и запись · Идёт эфир"
                 : writing ? "Эфир и запись · Идёт запись" : "Эфир и запись");
-        styleIconButton(outputsButton, active ? palette.redControl() : palette.control(), palette.red());
+        styleIconButton(outputsButton, active ? palette.redControl() : palette.control(), Color.RED);
     }
 
     private void refreshScenes() {

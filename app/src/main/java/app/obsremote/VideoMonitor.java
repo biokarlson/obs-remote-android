@@ -2,6 +2,7 @@ package app.obsremote;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -27,7 +28,7 @@ final class VideoMonitor {
     private long requestId;
     private boolean busy;
 
-    VideoMonitor(MainActivity activity, ObsConnection obs) {
+    VideoMonitor(MainActivity activity, ObsConnection obs, int frameColor) {
         this.obs = obs;
         view = new FrameLayout(activity) {
             @Override
@@ -41,6 +42,9 @@ final class VideoMonitor {
         };
         view.setBackground(activity.shape(activity.palette.background()));
         view.setClipToOutline(true);
+        var border = activity.shape(Color.TRANSPARENT);
+        border.setStroke(activity.dp(2), frameColor);
+        view.setForeground(border);
         image = new ImageView(activity);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.addView(image, new FrameLayout.LayoutParams(-1, -1));
