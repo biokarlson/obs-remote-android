@@ -3,11 +3,13 @@
     <color name="dark_control">#272E39</color>
     <color name="dark_text">#F4F6F9</color>
     <color name="dark_accent">#B7F881</color>
+    <color name="dark_muted_control">#5E2A30</color>
     <color name="light_background">#EEF1F5</color>
     <color name="light_control">#DEE5EE</color>
     <color name="light_text">#18222E</color>
     <color name="light_accent">#27651F</color>
-    <attr name="obsControlColor" format="color" />
+    <color name="light_muted_control">#F8DEE1</color>
+    <attr name="obsMutedControlColor" format="color" />
     <attr name="obsTextColor" format="color" />
     <attr name="obsSourceOffColor" format="color" />
 </resources>

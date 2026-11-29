@@ -8,7 +8,9 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -49,6 +51,8 @@ import okhttp3.HttpUrl;
 
 public final class MainActivity extends Activity implements ObsConnection.Listener {
     private static final int SCAN_OBS_QR = 100;
+    private static final int ICON_TOUCH_SIZE = 48;
+    private static final float ICON_BUTTON_SIZE = 43.2f;
     private static final long[] RECONNECT_DELAYS_MS = {1000, 2000, 4000};
     private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
     private static final String LIGHT_THEME = "lightTheme";
@@ -190,16 +194,16 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         navigation = iconButton(R.drawable.ic_control_settings, "Настройки");
         navigation.setOnClickListener(view -> setPage(!settingsOpen));
-        header.addView(navigation, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(navigation, iconButtonSize());
         outputsButton = iconButton(R.drawable.ic_control_broadcast, "Эфир и запись");
         outputsButton.setOnClickListener(view -> showOutputs());
-        LinearLayout.LayoutParams outputIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
-        outputIcon.setMarginStart(dp(6));
+        LinearLayout.LayoutParams outputIcon = iconButtonSize();
+        outputIcon.setMarginStart(dp(1));
         header.addView(outputsButton, outputIcon);
         studioButton = iconButton(R.drawable.ic_control_studio, "Режим студии");
         studioButton.setOnClickListener(view -> toggleStudioMode());
-        var studioIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
-        studioIcon.setMarginStart(dp(6));
+        var studioIcon = iconButtonSize();
+        studioIcon.setMarginStart(dp(1));
         header.addView(studioButton, studioIcon);
         add(screen, header, 0);
 
@@ -352,7 +356,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         Button github = button("GitHub");
         github.setTextSize(13);
         var external = getDrawable(R.drawable.ic_control_external);
-        external.setBounds(0, 0, dp(18), dp(18));
+        external.setBounds(0, 0, dp(16.2f), dp(16.2f));
         github.setCompoundDrawablePadding(dp(6));
         github.setCompoundDrawablesRelative(null, null, external, null);
         github.setCompoundDrawableTintList(ColorStateList.valueOf(palette.text()));
@@ -1033,7 +1037,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             }
             String scene = scenes.get(i);
             FrameLayout tile = sceneTile(scene);
-            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(82), 1);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(74), 1);
             if (i % 2 != 0) {
                 cell.setMarginStart(dp(8));
             }
@@ -1395,7 +1399,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         button.setText(label);
         button.setTextSize(16);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(50));
+        button.setMinHeight(dp(45));
         button.setMinimumHeight(0);
         button.setStateListAnimator(null);
         return button;
@@ -1412,6 +1416,11 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         return icon;
     }
 
+    LinearLayout.LayoutParams iconButtonSize() {
+        int size = dp(ICON_TOUCH_SIZE);
+        return new LinearLayout.LayoutParams(size, size);
+    }
+
     void describeButton(View button, String description) {
         button.setContentDescription(description);
         button.setTooltipText(description);
@@ -1419,18 +1428,25 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     void styleButton(Button button, int fill, int color) {
         button.setTextColor(color);
-        styleControlBackground(button, fill);
+        styleControlBackground(button, shape(fill));
     }
 
     void styleIconButton(ImageButton button, int fill, int color) {
         button.setImageTintList(ColorStateList.valueOf(color));
-        styleControlBackground(button, fill);
+        styleIconBackground(button, fill);
     }
 
-    private void styleControlBackground(View button, int fill) {
+    void styleIconBackground(ImageButton button, int fill) {
+        int difference = dp(ICON_TOUCH_SIZE) - dp(ICON_BUTTON_SIZE);
+        int inset = difference / 2;
+        styleControlBackground(button, new InsetDrawable(shape(fill),
+                inset, inset, difference - inset, difference - inset));
+        button.setPadding(0, 0, 0, 0);
+    }
+
+    private void styleControlBackground(View button, Drawable fill) {
         button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.6f);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA),
-                shape(fill), null));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA), fill, null));
     }
 
     GradientDrawable shape(int color) {

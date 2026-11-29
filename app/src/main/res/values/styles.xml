@@ -7,7 +7,7 @@
         <item name="android:colorAccent">@color/dark_accent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
-        <item name="obsControlColor">@color/dark_control</item>
+        <item name="obsMutedControlColor">@color/dark_muted_control</item>
         <item name="obsTextColor">@color/dark_text</item>
         <item name="obsSourceOffColor">#FF515D</item>
     </style>
@@ -20,7 +20,7 @@
         <item name="android:colorAccent">@color/light_accent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
-        <item name="obsControlColor">@color/light_control</item>
+        <item name="obsMutedControlColor">@color/light_muted_control</item>
         <item name="obsTextColor">@color/light_text</item>
         <item name="obsSourceOffColor">#A32231</item>
     </style>

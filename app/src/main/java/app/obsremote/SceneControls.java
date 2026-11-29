@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -28,6 +29,7 @@ import java.util.Map;
 import static app.obsremote.ObsConnection.json;
 
 final class SceneControls {
+    private static final float SOURCE_TEXT_SIZE = 12.8f;
     private static final int ZERO_DB_POSITION = 60;
     private static final int MAX_VOLUME_POSITION = 86;
     private static final String MONITOR_OFF = "OBS_MONITORING_TYPE_NONE";
@@ -355,10 +357,10 @@ final class SceneControls {
             enabled = initiallyEnabled;
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            TextView title = ui.text(label, 16, ui.palette.text(), false);
+            TextView title = ui.text(label, SOURCE_TEXT_SIZE, ui.palette.text(), false);
             title.setPadding(0, 0, ui.dp(8), 0);
             view.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-            view.addView(toggle, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+            view.addView(toggle, ui.iconButtonSize());
             toggle.setImageTintList(null);
             view.setOnClickListener(row -> toggle.performClick());
             toggle.setOnClickListener(view -> {
@@ -401,9 +403,13 @@ final class SceneControls {
         void render() {
             boolean visible = displayedEnabled();
             toggle.setImageResource(visible ? R.drawable.ic_control_source_on : R.drawable.ic_control_source_off);
+            if (!visible && toggle.getDrawable().mutate() instanceof LayerDrawable offIcon) {
+                offIcon.findDrawableByLayerId(R.id.source_monitor_outline).setTint(ui.palette.disabledMonitor());
+            }
             ui.describeButton(toggle, (visible ? "Скрыть источник · " : "Показать источник · ") + label);
             toggle.setSelected(visible);
             toggle.setEnabled(!busy);
+            ui.styleIconBackground(toggle, visible ? ui.palette.control() : ui.palette.redControl());
             toggle.setAlpha(busy ? 0.6f : 1f);
         }
     }
@@ -435,7 +441,7 @@ final class SceneControls {
         final SceneDrafts.Key volumeKey;
         final LinearLayout view = ui.column();
         final SeekBar slider = volumeSlider();
-        final TextView value = ui.text("", 13, ui.palette.muted(), true);
+        final TextView value = ui.text("", SOURCE_TEXT_SIZE, ui.palette.muted(), true);
         final ProgressBar meter = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
         final ImageButton monitor = ui.iconButton(R.drawable.ic_control_headphones, "Прослушка");
         final ImageButton mute = ui.iconButton(R.drawable.ic_control_volume_on, "Выключить звук");
@@ -460,7 +466,7 @@ final class SceneControls {
             volumeKey = new SceneDrafts.Key("SetInputVolume", name, -1);
             LinearLayout header = new LinearLayout(ui);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = ui.text(name, 16, ui.palette.text(), true);
+            TextView title = ui.text(name, SOURCE_TEXT_SIZE, ui.palette.text(), true);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -470,8 +476,8 @@ final class SceneControls {
             var meterSize = new LinearLayout.LayoutParams(ui.dp(54), ui.dp(6));
             meterSize.setMarginStart(ui.dp(8));
             header.addView(meter, meterSize);
-            addMixerIcon(header, monitor);
-            addMixerIcon(header, mute);
+            header.addView(monitor, ui.iconButtonSize());
+            header.addView(mute, ui.iconButtonSize());
             ui.add(view, header, 0);
 
             LinearLayout volume = new LinearLayout(ui);
@@ -512,12 +518,6 @@ final class SceneControls {
                 }
             });
             render();
-        }
-
-        private void addMixerIcon(LinearLayout header, ImageButton icon) {
-            var size = new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48));
-            size.setMarginStart(ui.dp(5));
-            header.addView(icon, size);
         }
 
         void render() {
