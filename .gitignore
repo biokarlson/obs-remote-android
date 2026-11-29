@@ -1,0 +1,14 @@
+.gradle/
+.idea/
+build/
+local.properties
+*.iml
+*.apk
+*.aab
+.DS_Store
+*.jks
+*.keystore
+*.p12
+keystore.properties
+hs_err_pid*.log
+replay_pid*.log

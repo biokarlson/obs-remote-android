@@ -1,0 +1,1383 @@
+package app.obsremote;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import okhttp3.HttpUrl;
+
+public final class MainActivity extends Activity implements ObsConnection.Listener {
+    private static final int SCAN_OBS_QR = 100;
+    private static final long[] RECONNECT_DELAYS_MS = {1000, 2000, 4000};
+    private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
+    private static final Uri PROJECT_URL = Uri.parse("https://github.com/biokarlson/obs-remote-android");
+    static final int BACKGROUND = Color.rgb(16, 19, 24);
+    private static final int SURFACE = Color.rgb(27, 32, 40);
+    static final int CONTROL = Color.rgb(39, 46, 57);
+    static final int TEXT = Color.rgb(244, 246, 249);
+    static final int MUTED = Color.rgb(169, 181, 198);
+    static final int ACCENT = Color.rgb(183, 248, 129);
+    static final int RED = Color.rgb(255, 158, 156);
+    static final int RED_CONTROL = Color.rgb(94, 42, 48);
+    static final int GREEN_CONTROL = Color.rgb(43, 91, 65);
+
+    private final List<String> scenes = new ArrayList<>();
+    private final Handler connectionHandler = new Handler(Looper.getMainLooper());
+    private final Runnable retryConnection = () -> startConnection(this.automaticAttempt);
+    private final Runnable clearSceneTap = this::clearSceneTap;
+    private ObsConnection obs;
+    private ConnectionProfiles profiles;
+    private ConnectionProfiles.Profile target;
+    private VideoMonitor monitor;
+    private VideoMonitor previewMonitor;
+    private StreamStats streamStats;
+    private SceneControls sourceControls;
+    private SceneThumbnails thumbnails;
+    private boolean connecting;
+    private boolean connected;
+    private boolean foreground;
+    private boolean resumeConnection = true;
+    private boolean automaticAttempt;
+    private boolean targetRemembered;
+    private boolean retryScheduled;
+    private int retryCount;
+    private boolean settingsOpen;
+    private boolean collectionChanging;
+    private boolean sceneBusy;
+    private boolean doubleTapScenes;
+    private FrameLayout pendingSceneTile;
+    private long firstSceneTapAt;
+    private String currentScene = "";
+    private String previewScene = "";
+    private String studioTapScene = "";
+    private long studioTapAt;
+    private Boolean studioMode;
+    private boolean studioModeBusy;
+    private boolean studioLayout;
+    private int studioRevision;
+    private int previewRevision;
+    private boolean scenesLoaded;
+    private boolean sceneListRefreshing;
+    private boolean sceneListDirty;
+    private int sceneRevision;
+    private int collectionRevision;
+    private AlertDialog stopDialog;
+    private AlertDialog outputDialog;
+    private AlertDialog sceneConfirmDialog;
+
+    private ScrollView scroll;
+    private EditText host;
+    private EditText port;
+    private EditText password;
+    private Switch secure;
+    private TextView title;
+    private TextView connectionDot;
+    private TextView message;
+    private Button connectionButton;
+    private Button navigation;
+    private Button qrButton;
+    private Button outputsButton;
+    private Button studioButton;
+    private LinearLayout outputs;
+    private LinearLayout settings;
+    private LinearLayout history;
+    private LinearLayout dashboard;
+    private LinearLayout monitorRow;
+    private LinearLayout monitorArea;
+    private LinearLayout previewPanel;
+    private LinearLayout programPanel;
+    private TextView programLabel;
+    private TextView draftLabel;
+    private LinearLayout sceneGrid;
+    private Output stream;
+    private Output recording;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        obs = new ObsConnection(this);
+        profiles = new ConnectionProfiles(getPreferences(MODE_PRIVATE));
+        doubleTapScenes = getPreferences(MODE_PRIVATE).getBoolean(DOUBLE_TAP_SCENES, true);
+
+        LinearLayout screen = column();
+        screen.setBackgroundColor(BACKGROUND);
+        screen.setFocusableInTouchMode(true);
+        screen.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets safe = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                                | WindowInsets.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            } else {
+                view.setPadding(0, insets.getSystemWindowInsetTop(),
+                        0, insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        setContentView(screen);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(4), dp(12), dp(4));
+        connectionDot = text("🟢", 13, ACCENT, false);
+        connectionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        var dotSize = new LinearLayout.LayoutParams(-2, -2);
+        dotSize.setMarginEnd(dp(6));
+        header.addView(connectionDot, dotSize);
+        title = text("OBS Remote", 29, TEXT, true);
+        title.setLetterSpacing(-0.035f);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        navigation = iconButton("⚙️", "Настройки");
+        navigation.setOnClickListener(view -> setPage(!settingsOpen));
+        header.addView(navigation, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        outputsButton = iconButton("🔴", "Эфир и запись");
+        outputsButton.setOnClickListener(view -> showOutputs());
+        LinearLayout.LayoutParams outputIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
+        outputIcon.setMarginStart(dp(6));
+        header.addView(outputsButton, outputIcon);
+        studioButton = iconButton("🖥️", "Режим студии");
+        studioButton.setOnClickListener(view -> toggleStudioMode());
+        var studioIcon = new LinearLayout.LayoutParams(dp(48), dp(48));
+        studioIcon.setMarginStart(dp(6));
+        header.addView(studioButton, studioIcon);
+        add(screen, header, 0);
+
+        message = text("", 14, RED, false);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        message.setVisibility(View.GONE);
+        message.setPadding(dp(12), 0, dp(12), dp(6));
+        add(screen, message, 0);
+
+        monitor = new VideoMonitor(this, obs);
+        previewMonitor = new VideoMonitor(this, obs);
+        streamStats = new StreamStats(this, obs);
+        monitorArea = column();
+        monitorRow = new LinearLayout(this);
+        monitorRow.setGravity(Gravity.CENTER_VERTICAL);
+        previewPanel = column();
+        add(previewPanel, text("Предпросмотр", 11, ACCENT, true), 0);
+        add(previewPanel, previewMonitor.view, 0);
+        previewPanel.setVisibility(View.GONE);
+        var previewSize = new LinearLayout.LayoutParams(0, -2, 1);
+        previewSize.setMarginEnd(dp(8));
+        monitorRow.addView(previewPanel, previewSize);
+        programPanel = column();
+        programLabel = text("Эфир", 11, RED, true);
+        programLabel.setVisibility(View.GONE);
+        add(programPanel, programLabel, 0);
+        add(programPanel, monitor.view, 0);
+        monitorRow.addView(programPanel, new LinearLayout.LayoutParams(0, -2, 2));
+        LinearLayout.LayoutParams statsSize = new LinearLayout.LayoutParams(0, -2, 1);
+        statsSize.setMarginStart(dp(8));
+        monitorRow.addView(streamStats.view, statsSize);
+        LinearLayout.LayoutParams monitorSize = new LinearLayout.LayoutParams(-1, -2);
+        monitorSize.setMargins(dp(12), 0, dp(12), dp(6));
+        add(monitorArea, monitorRow, 0);
+        screen.addView(monitorArea, monitorSize);
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout content = column();
+        content.setPadding(dp(12), dp(4), dp(12), dp(12));
+        scroll.addView(content);
+
+        dashboard = column();
+        add(content, dashboard, 0);
+        thumbnails = new SceneThumbnails(obs);
+        scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            clearSceneTap();
+            thumbnails.schedule();
+        });
+        sceneGrid = dashboardCard(0);
+        draftLabel = text("", 12, ACCENT, false);
+        draftLabel.setVisibility(View.GONE);
+        add(dashboard, draftLabel, 4);
+        LinearLayout mixer = dashboardCard(8);
+        LinearLayout video = dashboardCard(8);
+        sourceControls = new SceneControls(this, obs, mixer, video);
+
+        settings = column();
+        add(content, settings, 0);
+        LinearLayout connection = card();
+        add(settings, connection, 0);
+        add(connection, text("Подключение к OBS", 20, TEXT, true), 0);
+        qrButton = button("Сканировать QR OBS");
+        styleButton(qrButton, CONTROL, TEXT);
+        qrButton.setOnClickListener(view -> scanQr());
+        add(connection, qrButton, 12);
+
+        host = field("IP-адрес или имя компьютера", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        add(connection, host, 16);
+        port = field("Порт", InputType.TYPE_CLASS_NUMBER);
+        port.setText("4455");
+        port.setContentDescription("Порт WebSocket");
+        add(connection, port, 8);
+        password = field("Пароль WebSocket", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSaveEnabled(false);
+        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        password.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        add(connection, password, 8);
+        secure = new Switch(this);
+        secure.setText("Защищённый WebSocket (TLS)");
+        secure.setTextSize(14);
+        secure.setMinHeight(dp(48));
+        add(connection, secure, 4);
+
+        connectionButton = button("Подключиться");
+        connectionButton.setOnClickListener(view -> toggleConnection());
+        add(connection, connectionButton, 14);
+
+        addSceneTapSettings();
+        history = section(settings, "Последние подключения", 16);
+        var recent = profiles.recent();
+        if (!recent.isEmpty()) {
+            fillProfile(recent.get(0));
+        }
+        renderHistory(recent);
+        addVersionFooter();
+        outputs = card();
+        stream = new Output("Эфир", "Stream", "В эфире");
+        recording = new Output("Запись", "Record", "Идёт запись");
+        add(outputs, stream.row, 0);
+        add(outputs, recording.row, 12);
+
+        screen.requestFocus();
+        settingsOpen = savedInstanceState != null && savedInstanceState.getBoolean("settingsOpen");
+        if (!settingsOpen && !recent.isEmpty() && recent.get(0).password() != null) {
+            target = recent.get(0);
+            targetRemembered = true;
+        }
+        renderConnection();
+    }
+
+    private LinearLayout dashboardCard(int top) {
+        LinearLayout block = card();
+        block.setPadding(dp(10), dp(8), dp(10), dp(8));
+        add(dashboard, block, top);
+        return block;
+    }
+
+    private void addVersionFooter() {
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        TextView version = text("Версия " + BuildConfig.VERSION_NAME, 13, MUTED, false);
+        footer.addView(version, new LinearLayout.LayoutParams(0, -2, 1));
+        Button github = button("GitHub ↗");
+        github.setTextSize(13);
+        describeButton(github, "Открыть исходный код OBS Remote на GitHub");
+        styleButton(github, CONTROL, TEXT);
+        github.setOnClickListener(view -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, PROJECT_URL));
+            } catch (ActivityNotFoundException error) {
+                showMessage("Откройте в браузере " + PROJECT_URL);
+            }
+        });
+        footer.addView(github);
+        add(settings, footer, 16);
+    }
+
+    private void addSceneTapSettings() {
+        LinearLayout body = section(settings, "Переключение сцен", 16);
+        RadioGroup choices = new RadioGroup(this);
+        choices.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton doubleTap = new RadioButton(this);
+        doubleTap.setId(View.generateViewId());
+        doubleTap.setText("Двойное");
+        RadioButton singleTap = new RadioButton(this);
+        singleTap.setId(View.generateViewId());
+        singleTap.setText("Одинарное");
+        choices.addView(doubleTap, new RadioGroup.LayoutParams(0, -2, 1));
+        choices.addView(singleTap, new RadioGroup.LayoutParams(0, -2, 1));
+        choices.check(doubleTapScenes ? doubleTap.getId() : singleTap.getId());
+        choices.setOnCheckedChangeListener((group, checkedId) -> {
+            doubleTapScenes = checkedId == doubleTap.getId();
+            getPreferences(MODE_PRIVATE).edit().putBoolean(DOUBLE_TAP_SCENES, doubleTapScenes).apply();
+            clearSceneTap();
+        });
+        add(body, choices, 0);
+    }
+
+    private LinearLayout section(LinearLayout page, String heading, int top) {
+        LinearLayout card = card();
+        add(page, card, top);
+        add(card, text(heading, 20, TEXT, true), 0);
+        LinearLayout body = column();
+        add(card, body, 12);
+        return body;
+    }
+
+    private void setPage(boolean showSettings) {
+        studioTapScene = "";
+        settingsOpen = showSettings;
+        renderConnection();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void syncScene() {
+        boolean ready = connected && !collectionChanging;
+        String scene = ready ? currentScene : "";
+        boolean showMonitor = ready && foreground && !settingsOpen;
+        monitor.update(scene, showMonitor);
+        boolean studio = Boolean.TRUE.equals(studioMode);
+        previewMonitor.update(ready && studio ? previewScene : "", showMonitor && studio);
+        streamStats.setRunning(showMonitor);
+        thumbnails.setVisible(showMonitor);
+        String editedScene = ready && studioMode != null ? (studio ? previewScene : scene) : "";
+        sourceControls.setScene(editedScene, studio);
+        updateDraftLabel();
+        obs.setMetersEnabled(showMonitor && !editedScene.isEmpty());
+    }
+
+    private void updateStudioLayout() {
+        boolean enabled = Boolean.TRUE.equals(studioMode);
+        if (studioLayout == enabled) {
+            return;
+        }
+        studioLayout = enabled;
+        previewPanel.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        programLabel.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        programPanel.setLayoutParams(new LinearLayout.LayoutParams(0, -2, enabled ? 1 : 2));
+        ((ViewGroup) streamStats.view.getParent()).removeView(streamStats.view);
+        streamStats.setHorizontal(enabled);
+        if (enabled) {
+            add(monitorArea, streamStats.view, 4);
+        } else {
+            var statsSize = new LinearLayout.LayoutParams(0, -2, 1);
+            statsSize.setMarginStart(dp(8));
+            monitorRow.addView(streamStats.view, statsSize);
+        }
+    }
+
+    boolean canEditScene() {
+        return foreground && connected && !settingsOpen && !collectionChanging
+                && studioMode != null && !studioModeBusy && !sceneBusy;
+    }
+
+    void onStudioDraftEdited() {
+        studioTapScene = "";
+        updateDraftLabel();
+    }
+
+    private void updateDraftLabel() {
+        boolean dirty = Boolean.TRUE.equals(studioMode) && sourceControls.drafts.hasEdits(previewScene);
+        draftLabel.setVisibility(dirty ? View.VISIBLE : View.GONE);
+        if (dirty) {
+            draftLabel.setText("Черновик · дважды нажмите сцену для эфира");
+        }
+    }
+
+    private void fillProfile(ConnectionProfiles.Profile profile) {
+        host.setText(profile.endpoint().host());
+        port.setText(Integer.toString(profile.endpoint().port()));
+        password.setText(profile.password());
+        secure.setChecked(profile.endpoint().isHttps());
+    }
+
+    private void renderHistory(List<ConnectionProfiles.Profile> recent) {
+        history.removeAllViews();
+        if (recent.isEmpty()) {
+            add(history, text("Успешных подключений пока нет", 14, MUTED, false), 0);
+        }
+        for (ConnectionProfiles.Profile profile : recent) {
+            Button entry = button(profile.label());
+            entry.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            entry.setPadding(dp(12), 0, dp(12), 0);
+            styleButton(entry, CONTROL, TEXT);
+            entry.setOnClickListener(view -> {
+                if (connecting || retryScheduled) {
+                    return;
+                }
+                fillProfile(profile);
+                if (profile.password() != null) {
+                    connectTo(profile);
+                } else if (!connected) {
+                    password.requestFocus();
+                    showMessage("Введите пароль WebSocket, если он включён в OBS.");
+                }
+            });
+            add(history, entry, history.getChildCount() == 0 ? 0 : 8);
+        }
+    }
+
+    private void scanQr() {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            showMessage("Камера недоступна. Введите адрес OBS вручную.");
+            return;
+        }
+        try {
+            startActivityForResult(new Intent(this, QrScannerActivity.class), SCAN_OBS_QR);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            showMessage("Не удалось открыть сканер. Введите адрес OBS вручную.");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != SCAN_OBS_QR) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        String contents = data == null ? null : data.getStringExtra(QrScannerActivity.EXTRA_CONTENTS);
+        if (resultCode == RESULT_OK && contents != null) {
+            try {
+                fillProfile(ConnectionProfiles.fromQr(contents));
+                showMessage(null);
+            } catch (IllegalArgumentException e) {
+                showMessage("Этот QR не содержит адрес подключения OBS.");
+            }
+        }
+    }
+
+    private void showOutputs() {
+        if (outputs.getParent() instanceof ViewGroup parent) {
+            parent.removeView(outputs);
+        }
+        ScrollView controls = new ScrollView(this);
+        controls.addView(outputs);
+        outputDialog = new AlertDialog.Builder(this)
+                .setTitle("Эфир и запись")
+                .setView(controls)
+                .setPositiveButton("Готово", null)
+                .create();
+        outputDialog.setOnDismissListener(dialog -> outputDialog = null);
+        outputDialog.show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (settingsOpen) {
+            setPage(false);
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putBoolean("settingsOpen", settingsOpen);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        foreground = true;
+        if (resumeConnection && target != null && !connected && !connecting) {
+            retryCount = 0;
+            startConnection(true);
+        } else {
+            syncScene();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        clearSceneTap();
+        studioTapScene = "";
+        boolean hasSession = connected || connecting || retryScheduled;
+        resumeConnection = hasSession || !settingsOpen;
+        foreground = false;
+        cancelRetry();
+        if (hasSession) {
+            // Android can suspend a background socket. Start a fresh one when we return.
+            obs.disconnect();
+            resetConnectionUi(null);
+        } else {
+            syncScene();
+        }
+        super.onStop();
+    }
+
+    private void toggleConnection() {
+        if (connecting || connected || retryScheduled) {
+            cancelRetry();
+            target = null;
+            obs.disconnect();
+            resetConnectionUi(null);
+            return;
+        }
+
+        String hostname = host.getText().toString().trim();
+        String portNumber = port.getText().toString().trim();
+        HttpUrl endpoint;
+        try {
+            endpoint = ObsConnection.endpoint(hostname, Integer.parseInt(portNumber), secure.isChecked());
+        } catch (IllegalArgumentException error) {
+            showMessage("Введите IP-адрес или имя компьютера и порт от 1 до 65535.");
+            return;
+        }
+
+        connectTo(new ConnectionProfiles.Profile(endpoint, password.getText().toString()));
+    }
+
+    private void connectTo(ConnectionProfiles.Profile profile) {
+        if (connected && target.endpoint().equals(profile.endpoint())) {
+            setPage(false);
+            return;
+        }
+        cancelRetry();
+        if (connected) {
+            obs.disconnect();
+            resetConnectionUi(null);
+        }
+        target = profile;
+        targetRemembered = false;
+        retryCount = 0;
+        if (host.getWindowToken() != null) {
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .hideSoftInputFromWindow(host.getWindowToken(), 0);
+        }
+        startConnection(false);
+    }
+
+    private void startConnection(boolean automatic) {
+        cancelRetry();
+        if (!foreground || target == null || connecting || connected) {
+            return;
+        }
+        automaticAttempt = automatic;
+        connecting = true;
+        showMessage(null);
+        renderConnection();
+        obs.connect(target.endpoint(), target.password());
+    }
+
+    private void cancelRetry() {
+        connectionHandler.removeCallbacks(retryConnection);
+        retryScheduled = false;
+    }
+
+    @Override
+    public void onConnected() {
+        connecting = false;
+        connected = true;
+        retryCount = 0;
+        if (!targetRemembered) {
+            profiles.remember(target);
+            renderHistory(profiles.recent());
+            targetRemembered = true;
+        }
+        if (automaticAttempt) {
+            renderConnection();
+        } else {
+            setPage(false);
+        }
+        automaticAttempt = true;
+        refreshStudioMode();
+        refreshScenes();
+        stream.refresh();
+        recording.refresh();
+    }
+
+    @Override
+    public void onDisconnected(String reason, boolean retryable) {
+        if (!retryable) {
+            target = null;
+        }
+        if (target != null && foreground && retryCount < RECONNECT_DELAYS_MS.length) {
+            retryScheduled = true;
+            connectionHandler.postDelayed(retryConnection, RECONNECT_DELAYS_MS[retryCount++]);
+        }
+        resetConnectionUi(retryScheduled ? null : reason);
+    }
+
+    private void resetConnectionUi(String reason) {
+        if (stopDialog != null) {
+            stopDialog.dismiss();
+        }
+        if (outputDialog != null) {
+            outputDialog.dismiss();
+        }
+        connecting = false;
+        connected = false;
+        collectionChanging = false;
+        scenes.clear();
+        currentScene = "";
+        previewScene = "";
+        studioTapScene = "";
+        studioMode = null;
+        studioModeBusy = false;
+        studioRevision++;
+        previewRevision++;
+        sourceControls.drafts.clear();
+        updateStudioLayout();
+        monitor.resetConnection();
+        previewMonitor.resetConnection();
+        streamStats.reset();
+        thumbnails.reset();
+        sceneBusy = false;
+        scenesLoaded = false;
+        sceneListRefreshing = false;
+        sceneListDirty = false;
+        stream.reset();
+        recording.reset();
+        renderConnection();
+        showMessage(reason);
+    }
+
+    @Override
+    public void onEvent(String type, JSONObject data) {
+        switch (type) {
+            case "StudioModeStateChanged":
+                studioRevision++;
+                applyStudioMode(data.optBoolean("studioModeEnabled"));
+                break;
+            case "CurrentPreviewSceneChanged":
+                if (!collectionChanging && Boolean.TRUE.equals(studioMode)) {
+                    previewRevision++;
+                    previewScene = data.optString("sceneName");
+                    if (!previewScene.equals(studioTapScene)) {
+                        studioTapScene = "";
+                    }
+                    renderScenes();
+                    syncScene();
+                }
+                break;
+            case "CurrentProgramSceneChanged":
+                if (collectionChanging) {
+                    break;
+                }
+                sceneRevision++;
+                currentScene = data.optString("sceneName");
+                studioTapScene = "";
+                renderScenes();
+                syncScene();
+                break;
+            case "SceneListChanged":
+                sourceControls.refreshSoon();
+                refreshScenes();
+                break;
+            case "SceneNameChanged":
+                sourceControls.drafts.clear();
+                sourceControls.refreshSoon();
+                refreshScenes();
+                break;
+            case "SceneCreated":
+            case "SceneRemoved":
+                if (type.equals("SceneRemoved")) {
+                    sourceControls.drafts.clear(data.optString("sceneName"));
+                }
+                thumbnails.invalidate(data.optString("sceneName"));
+                refreshScenes();
+                break;
+            case "CurrentSceneCollectionChanging":
+                collectionChanging = true;
+                collectionRevision++;
+                sceneRevision++;
+                currentScene = "";
+                previewScene = "";
+                previewRevision++;
+                studioTapScene = "";
+                sourceControls.drafts.clear();
+                thumbnails.reset();
+                scenes.clear();
+                scenesLoaded = false;
+                if (stopDialog != null) {
+                    stopDialog.dismiss();
+                }
+                if (outputDialog != null) {
+                    outputDialog.dismiss();
+                }
+                renderConnection();
+                break;
+            case "CurrentSceneCollectionChanged":
+                collectionChanging = false;
+                renderConnection();
+                refreshScenes();
+                stream.refresh();
+                recording.refresh();
+                break;
+            case "StreamStateChanged":
+                stream.event(data);
+                streamStats.onStreamEvent(data);
+                break;
+            case "RecordStateChanged":
+                recording.event(data);
+                break;
+            case "SceneItemEnableStateChanged":
+            case "SceneItemCreated":
+            case "SceneItemRemoved":
+            case "SceneItemListReindexed":
+                thumbnails.invalidate(data.optString("sceneName"));
+                if (!collectionChanging) {
+                    sourceControls.onEvent(type, data);
+                }
+                break;
+            default:
+                if (!collectionChanging) {
+                    sourceControls.onEvent(type, data);
+                }
+                break;
+        }
+    }
+
+    private void refreshStudioMode() {
+        if (!connected) {
+            return;
+        }
+        int version = studioRevision;
+        obs.request("GetStudioModeEnabled", null, (data, error) -> {
+            if (version == studioRevision) {
+                if (error == null) {
+                    applyStudioMode(data.optBoolean("studioModeEnabled"));
+                } else {
+                    showMessage(error);
+                }
+            }
+        });
+    }
+
+    private void applyStudioMode(boolean enabled) {
+        if (studioMode != null && studioMode == enabled) {
+            return;
+        }
+        studioMode = enabled;
+        studioTapScene = "";
+        previewScene = "";
+        previewRevision++;
+        updateStudioLayout();
+        renderConnection();
+        if (enabled) {
+            refreshScenes();
+        }
+    }
+
+    private void toggleStudioMode() {
+        if (!connected || collectionChanging || sceneBusy || studioModeBusy) {
+            return;
+        }
+        if (studioMode == null) {
+            refreshStudioMode();
+            return;
+        }
+        boolean next = !studioMode;
+        int version = studioRevision;
+        studioModeBusy = true;
+        studioTapScene = "";
+        renderConnection();
+        obs.request("SetStudioModeEnabled", ObsConnection.json("studioModeEnabled", next), (data, error) -> {
+            studioModeBusy = false;
+            if (error == null && version == studioRevision) {
+                applyStudioMode(next);
+            }
+            showMessage(error);
+            renderConnection();
+        });
+    }
+
+    private void renderConnection() {
+        boolean connectionPending = connecting || retryScheduled;
+        connectionDot.setVisibility(connected ? View.VISIBLE : View.GONE);
+        connectionButton.setText(connected ? "Отключиться" : connectionPending ? "Отменить" : "Подключиться");
+        styleButton(connectionButton, connected || connectionPending ? CONTROL : ACCENT,
+                connected || connectionPending ? TEXT : BACKGROUND);
+        host.setEnabled(!connectionPending && !connected);
+        port.setEnabled(!connectionPending && !connected);
+        password.setEnabled(!connectionPending && !connected);
+        secure.setEnabled(!connectionPending && !connected);
+        qrButton.setEnabled(!connectionPending && !connected);
+        styleButton(qrButton, CONTROL, TEXT);
+        title.setText(settingsOpen ? "Настройки" : "OBS Remote");
+        title.setContentDescription(title.getText() + (connected ? " · Подключено"
+                : connectionPending ? " · Подключение" : " · Не подключено"));
+        navigation.setText(settingsOpen ? "‹" : "⚙️");
+        describeButton(navigation, settingsOpen ? "На главную" : "Настройки");
+        dashboard.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
+        monitorArea.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
+        settings.setVisibility(settingsOpen ? View.VISIBLE : View.GONE);
+        renderOutputIcon();
+        renderStudioIcon();
+        renderScenes();
+        syncScene();
+    }
+
+    private void renderStudioIcon() {
+        boolean enabled = Boolean.TRUE.equals(studioMode);
+        studioButton.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
+        studioButton.setEnabled(connected && !collectionChanging && !studioModeBusy && !sceneBusy);
+        studioButton.setSelected(enabled);
+        describeButton(studioButton, enabled ? "Выключить режим студии" : "Включить режим студии");
+        styleButton(studioButton, enabled ? GREEN_CONTROL : CONTROL, TEXT);
+    }
+
+    private void renderOutputIcon() {
+        if (stream == null || recording == null) {
+            return;
+        }
+        boolean streaming = Boolean.TRUE.equals(stream.active);
+        boolean writing = Boolean.TRUE.equals(recording.active);
+        boolean active = streaming || writing;
+        outputsButton.setVisibility(settingsOpen ? View.GONE : View.VISIBLE);
+        outputsButton.setEnabled(connected && !collectionChanging);
+        outputsButton.setSelected(active);
+        describeButton(outputsButton, streaming && writing ? "Эфир и запись активны"
+                : streaming ? "Эфир и запись · Идёт эфир"
+                : writing ? "Эфир и запись · Идёт запись" : "Эфир и запись");
+        styleButton(outputsButton, active ? RED_CONTROL : CONTROL, TEXT);
+    }
+
+    private void refreshScenes() {
+        if (collectionChanging) {
+            return;
+        }
+        if (sceneListRefreshing) {
+            sceneListDirty = true;
+            return;
+        }
+        sceneListRefreshing = true;
+        int version = sceneRevision;
+        int previewVersion = previewRevision;
+        int collection = collectionRevision;
+        if (!scenesLoaded) {
+            renderScenes();
+        }
+        obs.request("GetSceneList", null, (data, error) -> {
+            sceneListRefreshing = false;
+            if (collectionChanging) {
+                return;
+            }
+            if (collection != collectionRevision) {
+                sceneListDirty = false;
+                refreshScenes();
+                return;
+            }
+            if (error != null) {
+                showMessage(error);
+            } else {
+                scenesLoaded = true;
+                if (version == sceneRevision) {
+                    currentScene = data.isNull("currentProgramSceneName")
+                            ? "" : data.optString("currentProgramSceneName");
+                }
+                if (previewVersion == previewRevision && Boolean.TRUE.equals(studioMode)) {
+                    previewScene = data.isNull("currentPreviewSceneName")
+                            ? "" : data.optString("currentPreviewSceneName");
+                }
+                scenes.clear();
+                JSONArray list = data.optJSONArray("scenes");
+                if (list != null) {
+                    // The WebSocket scene array is ordered from bottom to top in OBS.
+                    for (int i = list.length() - 1; i >= 0; i--) {
+                        JSONObject scene = list.optJSONObject(i);
+                        if (scene != null && scene.has("sceneName")) {
+                            scenes.add(scene.optString("sceneName"));
+                        }
+                    }
+                }
+            }
+            renderScenes();
+            syncScene();
+            if (sceneListDirty) {
+                sceneListDirty = false;
+                refreshScenes();
+            }
+        });
+    }
+
+    private void renderScenes() {
+        clearSceneTap();
+        if (sceneConfirmDialog != null) {
+            sceneConfirmDialog.dismiss();
+            sceneConfirmDialog = null;
+        }
+        thumbnails.clearTiles();
+        sceneGrid.removeAllViews();
+        if (!connected || collectionChanging) {
+            String status = "Подключитесь к OBS в настройках";
+            if (collectionChanging) {
+                status = "OBS меняет коллекцию сцен…";
+            } else if (connecting || retryScheduled) {
+                status = targetRemembered ? "Восстанавливаем связь с OBS…" : "Подключаемся к OBS…";
+            }
+            add(sceneGrid, text(status, 14, MUTED, false), 0);
+            return;
+        }
+        if (scenes.isEmpty()) {
+            if (scenesLoaded) {
+                add(sceneGrid, text("В OBS нет сцен", 15, MUTED, false), 4);
+            } else {
+                Button reload = button(sceneListRefreshing ? "Загружаем сцены…" : "Обновить сцены");
+                styleButton(reload, CONTROL, TEXT);
+                reload.setEnabled(connected && !sceneListRefreshing);
+                reload.setOnClickListener(view -> refreshScenes());
+                add(sceneGrid, reload, 4);
+            }
+            return;
+        }
+        LinearLayout row = null;
+        for (int i = 0; i < scenes.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                add(sceneGrid, row, i == 0 ? 0 : 8);
+            }
+            String scene = scenes.get(i);
+            FrameLayout tile = sceneTile(scene);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(82), 1);
+            if (i % 2 != 0) {
+                cell.setMarginStart(dp(8));
+            }
+            row.addView(tile, cell);
+            if (i % 2 == 0 && i == scenes.size() - 1) {
+                View spacer = new View(this);
+                LinearLayout.LayoutParams blank = new LinearLayout.LayoutParams(0, 1, 1);
+                blank.setMarginStart(dp(8));
+                row.addView(spacer, blank);
+            }
+        }
+        thumbnails.schedule();
+    }
+
+    private FrameLayout sceneTile(String scene) {
+        boolean studio = Boolean.TRUE.equals(studioMode);
+        boolean onAir = scene.equals(currentScene);
+        boolean selected = scene.equals(studio ? previewScene : currentScene);
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(shape(studio && onAir ? Color.RED : selected ? ACCENT : CONTROL));
+        tile.setClipToOutline(true);
+        tile.setPadding(dp(2), dp(2), dp(2), dp(2));
+        FrameLayout surface = tile;
+        if (studio && onAir && selected) {
+            surface = new FrameLayout(this);
+            surface.setBackground(shape(ACCENT));
+            surface.setPadding(dp(2), dp(2), dp(2), dp(2));
+            tile.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        }
+        ImageView thumbnail = new ImageView(this);
+        thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbnail.setBackground(shape(CONTROL));
+        thumbnail.setClipToOutline(true);
+        surface.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
+        thumbnails.bind(scene, thumbnail);
+
+        Button select = button(scene);
+        select.setGravity(Gravity.START | Gravity.BOTTOM);
+        select.setPadding(dp(10), dp(5), dp(10), dp(8));
+        select.setMaxLines(2);
+        select.setEllipsize(TextUtils.TruncateAt.END);
+        select.setTextColor(selected ? ACCENT : TEXT);
+        select.setSelected(selected);
+        select.setEnabled(canEditScene() && (studio || !selected));
+        String role = studio && onAir ? selected ? ", эфир и предпросмотр" : ", в эфире"
+                : selected ? studio ? ", предпросмотр" : ", активная сцена" : "";
+        select.setContentDescription(scene + role);
+        GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x18101318, 0xF0101318});
+        shade.setCornerRadius(dp(12));
+        select.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558C9BAA), shade,
+                shape(Color.WHITE)));
+        surface.addView(select, new FrameLayout.LayoutParams(-1, -1));
+        select.setOnClickListener(view -> tapScene(scene, tile));
+        return tile;
+    }
+
+    private void tapScene(String scene, FrameLayout tile) {
+        if (!canEditScene() || !scenes.contains(scene)) {
+            return;
+        }
+        AccessibilityManager accessibility = getSystemService(AccessibilityManager.class);
+        boolean touchExploration = accessibility != null && accessibility.isTouchExplorationEnabled();
+        if (Boolean.TRUE.equals(studioMode)) {
+            tapStudioScene(scene, touchExploration);
+            return;
+        }
+        if (!doubleTapScenes) {
+            selectScene(scene);
+            return;
+        }
+        if (touchExploration) {
+            confirmSceneAction(scene, "Переключить сцену?", "Переключить", () -> selectScene(scene));
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        int timeout = ViewConfiguration.getDoubleTapTimeout();
+        boolean confirmed = pendingSceneTile == tile && now - firstSceneTapAt <= timeout;
+        clearSceneTap();
+        if (confirmed) {
+            selectScene(scene);
+        } else {
+            pendingSceneTile = tile;
+            firstSceneTapAt = now;
+            tile.setBackground(shape(MUTED));
+            connectionHandler.postDelayed(clearSceneTap, timeout);
+        }
+    }
+
+    private void confirmSceneAction(String scene, String title, String button, Runnable action) {
+        sceneConfirmDialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(scene)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton(button, (dialog, which) -> action.run())
+                .create();
+        sceneConfirmDialog.setOnDismissListener(dialog -> {
+            if (sceneConfirmDialog == dialog) {
+                sceneConfirmDialog = null;
+            }
+        });
+        sceneConfirmDialog.show();
+    }
+
+    private void tapStudioScene(String scene, boolean touchExploration) {
+        if (touchExploration && scene.equals(previewScene)) {
+            confirmSceneAction(scene, "Отправить сцену в эфир?", "В эфир",
+                    () -> publishStudioScene(scene));
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (!touchExploration && scene.equals(studioTapScene)
+                && now - studioTapAt <= ViewConfiguration.getDoubleTapTimeout()) {
+            publishStudioScene(scene);
+            return;
+        }
+        studioTapScene = scene;
+        studioTapAt = now;
+        if (scene.equals(previewScene)) {
+            return;
+        }
+        int version = ++previewRevision;
+        previewScene = scene;
+        showMessage(null);
+        renderScenes();
+        syncScene();
+        obs.request("SetCurrentPreviewScene", ObsConnection.json("sceneName", scene), (data, error) -> {
+            if (error != null && version == previewRevision) {
+                studioTapScene = "";
+                showMessage(error);
+                refreshScenes();
+            }
+        });
+    }
+
+    private void publishStudioScene(String scene) {
+        if (!canEditScene() || !Boolean.TRUE.equals(studioMode) || !scene.equals(previewScene)
+                || !scenes.contains(scene)) {
+            return;
+        }
+        studioTapScene = "";
+        sceneBusy = true;
+        showMessage(null);
+        renderConnection();
+        JSONArray requests = new JSONArray();
+        requests.put(ObsConnection.command("SetCurrentPreviewScene", ObsConnection.json("sceneName", scene)));
+        sourceControls.drafts.appendCommands(scene, requests);
+        requests.put(ObsConnection.command("TriggerStudioModeTransition", null));
+        obs.requestBatch(requests, (data, error) -> {
+            sceneBusy = false;
+            if (error == null) {
+                sourceControls.drafts.clear(scene);
+            }
+            showMessage(error);
+            sourceControls.refreshSoon();
+            refreshScenes();
+            renderConnection();
+        });
+    }
+
+    private void clearSceneTap() {
+        connectionHandler.removeCallbacks(clearSceneTap);
+        if (pendingSceneTile != null) {
+            pendingSceneTile.setBackground(shape(CONTROL));
+            pendingSceneTile = null;
+        }
+    }
+
+    private void selectScene(String scene) {
+        if (!canEditScene() || !Boolean.FALSE.equals(studioMode)
+                || scene.equals(currentScene) || !scenes.contains(scene)) {
+            return;
+        }
+        sceneBusy = true;
+        showMessage(null);
+        renderScenes();
+        obs.request("SetCurrentProgramScene", ObsConnection.json("sceneName", scene), (data, error) -> {
+            sceneBusy = false;
+            showMessage(error);
+            refreshScenes();
+            renderScenes();
+        });
+    }
+
+    private final class Output {
+        private final String label;
+        private final String type;
+        private final String runningLabel;
+        private final LinearLayout row = column();
+        private final TextView status = text("", 14, MUTED, false);
+        private final Button action = button("");
+        private Boolean active;
+        private boolean busy;
+        private boolean transitioning;
+        private String detail;
+        private int revision;
+
+        Output(String label, String type, String runningLabel) {
+            this.label = label;
+            this.type = type;
+            this.runningLabel = runningLabel;
+            add(row, text(label, 17, TEXT, true), 0);
+            add(row, status, 4);
+            add(row, action, 8);
+            action.setOnClickListener(view -> {
+                if (active == null) {
+                    refresh();
+                } else if (active) {
+                    stopDialog = new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Остановить " + label.toLowerCase(java.util.Locale.ROOT) + "?")
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Остановить", (dialog, which) -> send(false))
+                            .create();
+                    stopDialog.setOnDismissListener(dialog -> stopDialog = null);
+                    stopDialog.show();
+                } else {
+                    send(true);
+                }
+            });
+            render();
+        }
+
+        void reset() {
+            active = null;
+            busy = false;
+            transitioning = false;
+            detail = null;
+            render();
+        }
+
+        void refresh() {
+            if (collectionChanging) {
+                busy = false;
+                render();
+                return;
+            }
+            busy = true;
+            render();
+            int version = revision;
+            obs.request("Get" + type + "Status", null, (data, error) -> {
+                if (error == null && version == revision && !data.isNull("outputActive")) {
+                    active = data.optBoolean("outputActive");
+                    if (!transitioning) {
+                        detail = data.optBoolean("outputPaused") ? "На паузе"
+                                : data.optBoolean("outputReconnecting") ? "Восстанавливается связь" : null;
+                    }
+                }
+                busy = false;
+                if (error != null) {
+                    showMessage(error);
+                }
+                render();
+            });
+        }
+
+        void event(JSONObject data) {
+            revision++;
+            String state = data.optString("outputState");
+            transitioning = state.equals("OBS_WEBSOCKET_OUTPUT_STARTING")
+                    || state.equals("OBS_WEBSOCKET_OUTPUT_STOPPING");
+            detail = state.equals("OBS_WEBSOCKET_OUTPUT_PAUSED") ? "На паузе"
+                    : state.equals("OBS_WEBSOCKET_OUTPUT_RECONNECTING") ? "Восстанавливается связь" : null;
+            active = data.optBoolean("outputActive");
+            render();
+        }
+
+        private void send(boolean start) {
+            if (!connected || collectionChanging || busy || transitioning
+                    || active == null || active == start) {
+                return;
+            }
+            busy = true;
+            showMessage(null);
+            render();
+            obs.request((start ? "Start" : "Stop") + type, null, (data, error) -> {
+                showMessage(error);
+                refresh();
+            });
+        }
+
+        private void render() {
+            boolean running = Boolean.TRUE.equals(active);
+            String statusLabel = running ? runningLabel : "Выключено";
+            if (active == null) {
+                statusLabel = busy ? "Проверяем состояние…" : "Состояние неизвестно";
+            }
+            if (transitioning) {
+                statusLabel = "Состояние меняется…";
+            } else if (detail != null) {
+                statusLabel = detail;
+            }
+            status.setText(statusLabel);
+            status.setTextColor(running ? ACCENT : MUTED);
+            action.setText(active == null ? "Обновить статус"
+                    : (running ? "Остановить " : "Начать ") + label.toLowerCase(java.util.Locale.ROOT));
+            action.setEnabled(!busy && !transitioning);
+            styleButton(action, CONTROL, running ? RED : TEXT);
+            renderOutputIcon();
+        }
+    }
+
+    void showMessage(String value) {
+        message.setText(value);
+        message.setVisibility(value == null ? View.GONE : View.VISIBLE);
+    }
+
+    int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout card() {
+        LinearLayout layout = column();
+        layout.setBackground(shape(SURFACE));
+        layout.setPadding(dp(16), dp(16), dp(16), dp(16));
+        return layout;
+    }
+
+    void add(LinearLayout parent, View view, int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(top);
+        parent.addView(view, params);
+    }
+
+    TextView text(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        return view;
+    }
+
+    private EditText field(String hint, int type) {
+        EditText field = new EditText(this);
+        field.setSingleLine();
+        field.setInputType(type);
+        field.setHint(hint);
+        field.setTextSize(16);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(MUTED);
+        field.setBackground(shape(BACKGROUND));
+        field.setPadding(dp(14), dp(10), dp(14), dp(10));
+        field.setMinHeight(dp(52));
+        return field;
+    }
+
+    Button button(String label) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setLetterSpacing(0);
+        button.setText(label);
+        button.setTextSize(16);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setMinHeight(dp(50));
+        button.setMinimumHeight(0);
+        button.setStateListAnimator(null);
+        return button;
+    }
+
+    Button iconButton(String glyph, String description) {
+        Button icon = button(glyph);
+        icon.setTextSize(20);
+        icon.setMinWidth(0);
+        icon.setMinimumWidth(0);
+        icon.setMinHeight(0);
+        icon.setGravity(Gravity.CENTER);
+        icon.setPadding(0, 0, 0, 0);
+        describeButton(icon, description);
+        styleButton(icon, CONTROL, TEXT);
+        return icon;
+    }
+
+    void describeButton(Button button, String description) {
+        button.setContentDescription(description);
+        button.setTooltipText(description);
+    }
+
+    void styleButton(Button button, int fill, int color) {
+        button.setTextColor(color);
+        button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.6f);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA),
+                shape(fill), null));
+    }
+
+    GradientDrawable shape(int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(14));
+        return shape;
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelRetry();
+        clearSceneTap();
+        if (sceneConfirmDialog != null) {
+            sceneConfirmDialog.dismiss();
+        }
+        sourceControls.setScene("", false);
+        monitor.dispose();
+        previewMonitor.dispose();
+        streamStats.reset();
+        thumbnails.dispose();
+        if (stopDialog != null) {
+            stopDialog.dismiss();
+        }
+        if (outputDialog != null) {
+            outputDialog.dismiss();
+        }
+        obs.dispose();
+        super.onDestroy();
+    }
+}
