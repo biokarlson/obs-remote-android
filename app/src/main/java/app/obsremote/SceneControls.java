@@ -356,6 +356,7 @@ final class SceneControls {
             editKey = new SceneDrafts.Key("SetSceneItemEnabled", key.owner(), key.id());
             enabled = initiallyEnabled;
             view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setClipChildren(false);
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             TextView title = ui.text(label, SOURCE_TEXT_SIZE, ui.palette.text(), false);
             title.setPadding(0, 0, ui.dp(8), 0);
@@ -466,6 +467,7 @@ final class SceneControls {
             volumeKey = new SceneDrafts.Key("SetInputVolume", name, -1);
             LinearLayout header = new LinearLayout(ui);
             header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setClipChildren(false);
             TextView title = ui.text(name, SOURCE_TEXT_SIZE, ui.palette.text(), true);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);

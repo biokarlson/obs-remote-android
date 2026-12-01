@@ -1,5 +1,6 @@
 package app.obsremote;
 
+import android.animation.AnimatorInflater;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -11,6 +12,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -149,7 +151,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         doubleTapScenes = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
 
         LinearLayout screen = column();
-        screen.setBackgroundColor(palette.background());
+        screen.setBackground(screenBackground());
         screen.setFocusableInTouchMode(true);
         screen.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -182,7 +184,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12), dp(4), dp(12), dp(4));
+        header.setPadding(dp(16), dp(6), dp(12), dp(8));
         connectionDot = new View(this);
         GradientDrawable dot = shape(palette.accent());
         dot.setShape(GradientDrawable.OVAL);
@@ -191,22 +193,29 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         var dotSize = new LinearLayout.LayoutParams(dp(9), dp(9));
         dotSize.setMarginEnd(dp(8));
         header.addView(connectionDot, dotSize);
-        title = text("OBS Remote", 29, palette.text(), true);
+        title = text("OBS Remote", 28, palette.appearance().heading(), true);
         title.setLetterSpacing(-0.035f);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setClipChildren(false);
+        actions.setClipToPadding(false);
+        actions.setBackground(cardBackground());
+        actions.setPadding(dp(2), 0, dp(2), 0);
+        header.addView(actions);
         navigation = iconButton(R.drawable.ic_control_settings, "Настройки");
         navigation.setOnClickListener(view -> setPage(!settingsOpen));
-        header.addView(navigation, iconButtonSize());
+        actions.addView(navigation, iconButtonSize());
         outputsButton = iconButton(R.drawable.ic_control_broadcast, "Эфир и запись");
         outputsButton.setOnClickListener(view -> showOutputs());
         LinearLayout.LayoutParams outputIcon = iconButtonSize();
         outputIcon.setMarginStart(dp(1));
-        header.addView(outputsButton, outputIcon);
+        actions.addView(outputsButton, outputIcon);
         studioButton = iconButton(R.drawable.ic_control_studio, "Режим студии");
         studioButton.setOnClickListener(view -> toggleStudioMode());
         var studioIcon = iconButtonSize();
         studioIcon.setMarginStart(dp(1));
-        header.addView(studioButton, studioIcon);
+        actions.addView(studioButton, studioIcon);
         add(screen, header, 0);
 
         message = text("", 14, palette.red(), false);
@@ -218,12 +227,13 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         monitor = new VideoMonitor(this, obs, PROGRAM_FRAME);
         previewMonitor = new VideoMonitor(this, obs, PREVIEW_FRAME);
         streamStats = new StreamStats(this, obs);
-        monitorArea = column();
+        monitorArea = card();
+        monitorArea.setPadding(dp(8), dp(8), dp(8), dp(8));
         monitorRow = new LinearLayout(this);
         monitorRow.setGravity(Gravity.CENTER_VERTICAL);
         previewPanel = column();
         add(previewPanel, text("Предпросмотр", 11, palette.accent(), true), 0);
-        add(previewPanel, previewMonitor.view, 0);
+        add(previewPanel, previewMonitor.view, 3);
         previewPanel.setVisibility(View.GONE);
         var previewSize = new LinearLayout.LayoutParams(0, -2, 1);
         previewSize.setMarginEnd(dp(8));
@@ -258,7 +268,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
             thumbnails.schedule();
         });
         LinearLayout scenesCard = dashboardCard(0);
+        scenesCard.setClipChildren(false);
         sceneGrid = column();
+        sceneGrid.setClipChildren(false);
         add(scenesCard, sceneGrid, 0);
         draftLabel = text("Дважды нажмите сцену для эфира", 12, palette.muted(), false);
         draftLabel.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -272,7 +284,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         add(content, settings, 0);
         LinearLayout connection = card();
         add(settings, connection, 0);
-        add(connection, text("Подключение к OBS", 20, palette.text(), true), 0);
+        add(connection, text("Подключение к OBS", 20, palette.appearance().heading(), true), 0);
         qrButton = button("Сканировать QR OBS");
         styleButton(qrButton, palette.control(), palette.text());
         qrButton.setOnClickListener(view -> scanQr());
@@ -345,7 +357,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private LinearLayout dashboardControls(String heading) {
         LinearLayout block = dashboardCard(8);
-        TextView label = text(heading, 10, palette.muted(), true);
+        TextView label = text(heading, 10, palette.appearance().heading(), true);
         label.setGravity(Gravity.START);
         add(block, label, 0);
         LinearLayout body = column();
@@ -429,7 +441,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private LinearLayout section(LinearLayout page, String heading, int top) {
         LinearLayout card = card();
         add(page, card, top);
-        add(card, text(heading, 20, palette.text(), true), 0);
+        add(card, text(heading, 20, palette.appearance().heading(), true), 0);
         LinearLayout body = column();
         add(card, body, 12);
         return body;
@@ -465,6 +477,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         studioLayout = enabled;
         previewPanel.setVisibility(enabled ? View.VISIBLE : View.GONE);
         programLabel.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        ((LinearLayout.LayoutParams) monitor.view.getLayoutParams()).topMargin = enabled ? dp(3) : 0;
         programPanel.setLayoutParams(new LinearLayout.LayoutParams(0, -2, enabled ? 1 : 2));
         ((ViewGroup) streamStats.view.getParent()).removeView(streamStats.view);
         streamStats.setHorizontal(enabled);
@@ -899,8 +912,12 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         boolean connectionPending = connecting || retryScheduled;
         connectionDot.setVisibility(connected ? View.VISIBLE : View.GONE);
         connectionButton.setText(connected ? "Отключиться" : connectionPending ? "Отменить" : "Подключиться");
-        styleButton(connectionButton, connected || connectionPending ? palette.control() : palette.accent(),
-                connected || connectionPending ? palette.text() : palette.background());
+        if (connected || connectionPending) {
+            styleButton(connectionButton, palette.control(), palette.text());
+        } else {
+            connectionButton.setTextColor(Color.WHITE);
+            styleControlBackground(connectionButton, gradient(0xFF0965B9, 0xFF493AA9, 14));
+        }
         host.setEnabled(!connectionPending && !connected);
         port.setEnabled(!connectionPending && !connected);
         password.setEnabled(!connectionPending && !connected);
@@ -1039,6 +1056,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         for (int i = 0; i < scenes.size(); i++) {
             if (i % 2 == 0) {
                 row = new LinearLayout(this);
+                row.setClipChildren(false);
                 add(sceneGrid, row, i == 0 ? 0 : 8);
             }
             String scene = scenes.get(i);
@@ -1065,22 +1083,26 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         FrameLayout tile = new FrameLayout(this);
         tile.setBackground(shape(studio && onAir ? Color.RED : selected ? palette.accent() : palette.control()));
         tile.setClipToOutline(true);
+        tile.setAddStatesFromChildren(true);
+        addControlDepth(tile);
         tile.setPadding(dp(2), dp(2), dp(2), dp(2));
         FrameLayout surface = tile;
         if (studio && onAir && selected) {
             surface = new FrameLayout(this);
             surface.setBackground(shape(palette.accent()));
+            surface.setAddStatesFromChildren(true);
             surface.setPadding(dp(2), dp(2), dp(2), dp(2));
             tile.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         }
         ImageView thumbnail = new ImageView(this);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumbnail.setBackground(shape(palette.control()));
+        thumbnail.setBackground(gradient(0xFF215886, 0xFF273365, 14));
         thumbnail.setClipToOutline(true);
         surface.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
         thumbnails.bind(scene, thumbnail);
 
         Button select = button(scene);
+        select.setStateListAnimator(null);
         select.setGravity(Gravity.START | Gravity.BOTTOM);
         select.setPadding(dp(10), dp(5), dp(10), dp(8));
         select.setMaxLines(2);
@@ -1362,9 +1384,31 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private LinearLayout card() {
         LinearLayout layout = column();
-        layout.setBackground(shape(palette.surface()));
+        layout.setBackground(cardBackground());
         layout.setPadding(dp(16), dp(16), dp(16), dp(16));
         return layout;
+    }
+
+    private Drawable screenBackground() {
+        var base = gradient(palette.background(), palette.appearance().screenEnd(), 0);
+        var glow = new GradientDrawable();
+        glow.setColors(new int[] {palette.appearance().screenGlow(), palette.appearance().screenGlow() & 0x00FFFFFF});
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.06f, 0.06f);
+        glow.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.15f);
+        return new LayerDrawable(new Drawable[] {base, glow});
+    }
+
+    private GradientDrawable cardBackground() {
+        var surface = gradient(palette.surface(), palette.appearance().surfaceEnd(), 20);
+        surface.setStroke(dp(1), palette.appearance().outline());
+        return surface;
+    }
+
+    private GradientDrawable gradient(int start, int end, int radius) {
+        var drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {start, end});
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
     }
 
     void add(LinearLayout parent, View view, int top) {
@@ -1392,7 +1436,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         field.setTextSize(16);
         field.setTextColor(palette.text());
         field.setHintTextColor(palette.muted());
-        field.setBackground(shape(palette.background()));
+        field.setBackground(controlBackground(palette.control()));
         field.setPadding(dp(14), dp(10), dp(14), dp(10));
         field.setMinHeight(dp(52));
         return field;
@@ -1407,7 +1451,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setMinHeight(dp(45));
         button.setMinimumHeight(0);
-        button.setStateListAnimator(null);
+        addControlDepth(button);
         return button;
     }
 
@@ -1415,11 +1459,15 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         ImageButton icon = new ImageButton(this);
         icon.setImageResource(drawable);
         icon.setScaleType(ImageView.ScaleType.CENTER);
-        icon.setStateListAnimator(null);
+        addControlDepth(icon);
         icon.setPadding(0, 0, 0, 0);
         describeButton(icon, description);
         styleIconButton(icon, palette.control(), palette.text());
         return icon;
+    }
+
+    private void addControlDepth(View control) {
+        control.setStateListAnimator(AnimatorInflater.loadStateListAnimator(this, R.animator.control_depth));
     }
 
     LinearLayout.LayoutParams iconButtonSize() {
@@ -1434,7 +1482,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     void styleButton(Button button, int fill, int color) {
         button.setTextColor(color);
-        styleControlBackground(button, shape(fill));
+        styleControlBackground(button, controlBackground(fill));
     }
 
     void styleIconButton(ImageButton button, int fill, int color) {
@@ -1445,7 +1493,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     void styleIconBackground(ImageButton button, int fill) {
         int difference = dp(ICON_TOUCH_SIZE) - dp(ICON_BUTTON_SIZE);
         int inset = difference / 2;
-        styleControlBackground(button, new InsetDrawable(shape(fill),
+        styleControlBackground(button, new InsetDrawable(controlBackground(fill),
                 inset, inset, difference - inset, difference - inset));
         button.setPadding(0, 0, 0, 0);
     }
@@ -1453,6 +1501,15 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private void styleControlBackground(View button, Drawable fill) {
         button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.6f);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA), fill, null));
+    }
+
+    private GradientDrawable controlBackground(int fill) {
+        if (fill == palette.control()) {
+            var control = gradient(fill, palette.appearance().controlEnd(), 14);
+            control.setStroke(dp(1), palette.appearance().outline());
+            return control;
+        }
+        return shape(fill);
     }
 
     GradientDrawable shape(int color) {
