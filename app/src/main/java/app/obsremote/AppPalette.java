@@ -10,19 +10,19 @@ record AppPalette(int background, int surface, int control, int text, int muted,
 
     static AppPalette create(Context context, boolean light) {
         if (light) {
-            var appearance = new Appearance(0xFFDCEFFF, 0xFFBDEDFC, 0xCFEDF9FF,
-                    0xB0FFFFFF, 0xFFE0F3FF, 0xFF124F87);
-            return new AppPalette(context.getColor(R.color.light_background), 0xF5FFFFFF,
+            var appearance = new Appearance(0xFFC9C6BF, 0x80FFFFFF, 0xFFEBE7DF,
+                    0xFFCAC5BC, 0xFFD6D3CD, 0xFF2C2D2B);
+            return new AppPalette(context.getColor(R.color.light_background), 0xFFFCFBF8,
                     context.getColor(R.color.light_control), context.getColor(R.color.light_text),
-                    0xFF415B70, context.getColor(R.color.light_accent), 0xFFA32231,
+                    0xFF504F4B, context.getColor(R.color.light_accent), 0xFFA32231,
                     context.getColor(R.color.light_muted_control), 0xFFDCEEDB, 0xFF8A4A00,
                     0xFFA8ADB4, appearance);
         }
-        var appearance = new Appearance(0xFF223876, 0xDB2A80C4, 0xBD142950,
-                0x359CCAFD, 0xFF354D87, 0xFFD5F0FF);
-        return new AppPalette(context.getColor(R.color.dark_background), 0xBF172E62,
+        var appearance = new Appearance(0xFF222321, 0x46A8A49B, 0xFF383935,
+                0xFF6D6E66, 0xFF3C3D39, 0xFFEFEEE9);
+        return new AppPalette(context.getColor(R.color.dark_background), 0xFF51524D,
                 context.getColor(R.color.dark_control), context.getColor(R.color.dark_text),
-                0xFFBECFE4, context.getColor(R.color.dark_accent), 0xFFFFB8BE,
+                0xFFD0CFC9, context.getColor(R.color.dark_accent), 0xFFFFB8BE,
                 context.getColor(R.color.dark_muted_control), 0xFF2B5B41, 0xFFFFC566,
                 0xFF858A91, appearance);
     }

@@ -40,7 +40,7 @@ final class VideoMonitor {
                                 MeasureSpec.EXACTLY));
             }
         };
-        view.setBackground(activity.shape(activity.palette.background()));
+        view.setBackground(activity.shape(0xFF353633));
         view.setClipToOutline(true);
         var border = activity.shape(Color.TRANSPARENT);
         border.setStroke(activity.dp(2), frameColor);
@@ -48,7 +48,7 @@ final class VideoMonitor {
         image = new ImageView(activity);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         view.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        status = activity.text("Ожидаем сцену OBS", 14, activity.palette.muted(), false);
+        status = activity.text("Ожидаем сцену OBS", 14, 0xFFEEEEEB, false);
         status.setGravity(Gravity.CENTER);
         view.addView(status, new FrameLayout.LayoutParams(-1, -1));
     }

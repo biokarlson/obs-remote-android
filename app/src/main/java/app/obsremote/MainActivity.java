@@ -7,13 +7,17 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,6 +45,8 @@ import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -184,6 +190,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setClipChildren(false);
+        header.setClipToPadding(false);
         header.setPadding(dp(16), dp(6), dp(12), dp(8));
         connectionDot = new View(this);
         GradientDrawable dot = shape(palette.accent());
@@ -201,6 +209,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         actions.setClipChildren(false);
         actions.setClipToPadding(false);
         actions.setBackground(cardBackground());
+        actions.setElevation(dp(4));
         actions.setPadding(dp(2), 0, dp(2), 0);
         header.addView(actions);
         navigation = iconButton(R.drawable.ic_control_settings, "Настройки");
@@ -912,12 +921,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         boolean connectionPending = connecting || retryScheduled;
         connectionDot.setVisibility(connected ? View.VISIBLE : View.GONE);
         connectionButton.setText(connected ? "Отключиться" : connectionPending ? "Отменить" : "Подключиться");
-        if (connected || connectionPending) {
-            styleButton(connectionButton, palette.control(), palette.text());
-        } else {
-            connectionButton.setTextColor(Color.WHITE);
-            styleControlBackground(connectionButton, gradient(0xFF0965B9, 0xFF493AA9, 14));
-        }
+        styleButton(connectionButton, palette.control(), palette.text());
         host.setEnabled(!connectionPending && !connected);
         port.setEnabled(!connectionPending && !connected);
         password.setEnabled(!connectionPending && !connected);
@@ -1096,7 +1100,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         }
         ImageView thumbnail = new ImageView(this);
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumbnail.setBackground(gradient(0xFF215886, 0xFF273365, 14));
+        thumbnail.setBackground(gradient(0xFF4A4A47, 0xFF2D2E2D, 12));
         thumbnail.setClipToOutline(true);
         surface.addView(thumbnail, new FrameLayout.LayoutParams(-1, -1));
         thumbnails.bind(scene, thumbnail);
@@ -1114,10 +1118,14 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
                 : selected ? studio ? ", предпросмотр" : ", активная сцена" : "";
         select.setContentDescription(scene + role);
         GradientDrawable shade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x18101318, 0xF0101318});
+                new int[] {0x181A1A19, 0xE6252523});
         shade.setCornerRadius(dp(12));
         select.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558C9BAA), shade,
                 shape(Color.WHITE)));
+        var highlight = shape(Color.TRANSPARENT);
+        highlight.setCornerRadius(dp(12));
+        highlight.setStroke(dp(1), 0x55FFFFFF);
+        select.setForeground(highlight);
         surface.addView(select, new FrameLayout.LayoutParams(-1, -1));
         select.setOnClickListener(view -> tapScene(scene, tile));
         return tile;
@@ -1379,28 +1387,46 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     LinearLayout column() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setClipChildren(false);
+        layout.setClipToPadding(false);
         return layout;
     }
 
     private LinearLayout card() {
         LinearLayout layout = column();
         layout.setBackground(cardBackground());
+        layout.setElevation(dp(5));
         layout.setPadding(dp(16), dp(16), dp(16), dp(16));
         return layout;
     }
 
     private Drawable screenBackground() {
-        var base = gradient(palette.background(), palette.appearance().screenEnd(), 0);
+        var base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {palette.background(), palette.appearance().screenEnd()});
         var glow = new GradientDrawable();
         glow.setColors(new int[] {palette.appearance().screenGlow(), palette.appearance().screenGlow() & 0x00FFFFFF});
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
         glow.setGradientCenter(0.06f, 0.06f);
         glow.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 1.15f);
-        return new LayerDrawable(new Drawable[] {base, glow});
+        var grain = Bitmap.createBitmap(24, 8, Bitmap.Config.ARGB_8888);
+        for (int y = 0; y < grain.getHeight(); y += 2) {
+            for (int x = 0; x < grain.getWidth(); x++) {
+                if ((x + y * 3) % 17 < 12) {
+                    grain.setPixel(x, y, y % 4 == 0 ? 0x07FFFFFF : 0x07000000);
+                }
+            }
+        }
+        grain.setDensity(Bitmap.DENSITY_NONE);
+        var satin = new BitmapDrawable(getResources(), grain);
+        satin.setTileModeXY(Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        satin.setFilterBitmap(false);
+        return new LayerDrawable(new Drawable[] {base, glow, satin});
     }
 
     private GradientDrawable cardBackground() {
-        var surface = gradient(palette.surface(), palette.appearance().surfaceEnd(), 20);
+        var surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {palette.surface(), palette.appearance().surfaceEnd()});
+        surface.setCornerRadius(dp(20));
         surface.setStroke(dp(1), palette.appearance().outline());
         return surface;
     }
@@ -1482,7 +1508,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     void styleButton(Button button, int fill, int color) {
         button.setTextColor(color);
-        styleControlBackground(button, controlBackground(fill));
+        styleControlBackground(button, buttonSurface(fill));
     }
 
     void styleIconButton(ImageButton button, int fill, int color) {
@@ -1493,14 +1519,37 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     void styleIconBackground(ImageButton button, int fill) {
         int difference = dp(ICON_TOUCH_SIZE) - dp(ICON_BUTTON_SIZE);
         int inset = difference / 2;
-        styleControlBackground(button, new InsetDrawable(controlBackground(fill),
+        styleControlBackground(button, new InsetDrawable(buttonSurface(fill),
                 inset, inset, difference - inset, difference - inset));
         button.setPadding(0, 0, 0, 0);
     }
 
     private void styleControlBackground(View button, Drawable fill) {
-        button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.6f);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x288C9BAA), fill, null));
+        button.setAlpha(button.isEnabled() || button.isSelected() ? 1f : 0.76f);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x18000000), fill, null));
+    }
+
+    private Drawable buttonSurface(int fill) {
+        int edge = ColorUtils.blendARGB(fill, Color.BLACK, 0.32f);
+        int base = fill == palette.control() ? palette.appearance().controlEnd() : fill;
+        var raisedFace = buttonFace(fill, base, 0.26f);
+        var pressedFace = buttonFace(fill, base, 0.09f);
+        int depth = dp(2);
+        var raised = new LayerDrawable(new Drawable[] {
+                shape(edge), new InsetDrawable(raisedFace, 0, 0, 0, depth)});
+        var states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_pressed},
+                new InsetDrawable(pressedFace, 0, depth, 0, 0));
+        states.addState(new int[0], raised);
+        return states;
+    }
+
+    private GradientDrawable buttonFace(int fill, int base, float shine) {
+        int top = ColorUtils.blendARGB(fill, Color.WHITE, shine);
+        var face = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {top, base});
+        face.setCornerRadius(dp(14));
+        face.setStroke(dp(1), ColorUtils.blendARGB(top, Color.WHITE, 0.25f));
+        return face;
     }
 
     private GradientDrawable controlBackground(int fill) {
