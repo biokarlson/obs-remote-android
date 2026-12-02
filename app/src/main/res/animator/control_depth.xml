@@ -1,18 +1,13 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_enabled="true" android:state_pressed="true">
-        <set>
-            <objectAnimator android:propertyName="translationY"
-                android:duration="65" android:valueTo="2dp" android:valueType="floatType" />
-            <objectAnimator android:propertyName="translationZ"
-                android:duration="65" android:valueTo="0dp" android:valueType="floatType" />
-        </set>
-    </item>
+    <item android:state_activated="true" android:animation="@animator/control_pressed" />
+    <item android:state_enabled="true" android:state_pressed="true"
+        android:animation="@animator/control_pressed" />
     <item android:state_enabled="true">
         <set>
             <objectAnimator android:propertyName="translationY"
                 android:duration="110" android:valueTo="0dp" android:valueType="floatType" />
             <objectAnimator android:propertyName="translationZ"
-                android:duration="110" android:valueTo="3dp" android:valueType="floatType" />
+                android:duration="110" android:valueTo="4dp" android:valueType="floatType" />
         </set>
     </item>
     <item>

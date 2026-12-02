@@ -410,9 +410,16 @@ final class SceneControls {
             ui.describeButton(toggle, (visible ? "Скрыть источник · " : "Показать источник · ") + label);
             toggle.setSelected(visible);
             toggle.setEnabled(!busy);
-            ui.styleIconBackground(toggle, visible ? ui.palette.control() : ui.palette.redControl());
+            styleToggle(toggle, visible);
             toggle.setAlpha(busy ? 0.6f : 1f);
         }
+    }
+
+    private void styleToggle(ImageButton button, Boolean active) {
+        boolean off = Boolean.FALSE.equals(active);
+        button.setActivated(off);
+        int fill = active == null ? ui.palette.control() : off ? ui.palette.redControl() : ui.palette.greenControl();
+        ui.styleIconBackground(button, fill);
     }
 
     private SeekBar volumeSlider() {
@@ -537,19 +544,17 @@ final class SceneControls {
             mute.setImageResource(silent ? R.drawable.ic_control_volume_off : R.drawable.ic_control_volume_on);
             ui.describeButton(mute, (displayedMute == null ? "Статус звука неизвестен"
                     : silent ? "Включить звук" : "Выключить звук") + " · " + name);
-            int muteBackground = displayedMute == null ? ui.palette.control()
-                    : silent ? ui.palette.redControl() : ui.palette.greenControl();
-            ui.styleIconButton(mute, muteBackground, ui.palette.text());
+            styleToggle(mute, displayedMute == null ? null : !silent);
 
             String displayedMonitor = (String) effective(monitorKey, monitorType);
             boolean listening = MONITOR_ONLY.equals(displayedMonitor)
                     || MONITOR_AND_OUTPUT.equals(displayedMonitor);
-            monitor.setEnabled((listening || MONITOR_OFF.equals(displayedMonitor)) && !monitorBusy);
+            boolean monitorKnown = listening || MONITOR_OFF.equals(displayedMonitor);
+            monitor.setEnabled(monitorKnown && !monitorBusy);
             monitor.setSelected(listening);
-            ui.describeButton(monitor, (displayedMonitor == null ? "Статус прослушки неизвестен"
+            ui.describeButton(monitor, (!monitorKnown ? "Статус прослушки неизвестен"
                     : listening ? "Отключить прослушку в OBS" : "Включить прослушку в OBS") + " · " + name);
-            ui.styleIconButton(monitor, listening ? ui.palette.accent() : ui.palette.control(),
-                    listening ? ui.palette.background() : ui.palette.text());
+            styleToggle(monitor, monitorKnown ? listening : null);
         }
 
         void showDb(double db) {
