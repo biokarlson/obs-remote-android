@@ -1508,7 +1508,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     void styleButton(Button button, int fill, int color) {
         button.setTextColor(color);
-        styleControlBackground(button, buttonSurface(fill, false));
+        styleControlBackground(button, buttonSurface(fill));
     }
 
     void styleIconButton(ImageButton button, int fill, int color) {
@@ -1519,7 +1519,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     void styleIconBackground(ImageButton button, int fill) {
         int difference = dp(ICON_TOUCH_SIZE) - dp(ICON_BUTTON_SIZE);
         int inset = difference / 2;
-        styleControlBackground(button, new InsetDrawable(buttonSurface(fill, button.isActivated()),
+        styleControlBackground(button, new InsetDrawable(buttonSurface(fill),
                 inset, inset, difference - inset, difference - inset));
         button.setPadding(0, 0, 0, 0);
     }
@@ -1529,22 +1529,17 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x18000000), fill, null));
     }
 
-    private Drawable buttonSurface(int fill, boolean depressed) {
+    private Drawable buttonSurface(int fill) {
+        int edge = ColorUtils.blendARGB(fill, Color.BLACK, 0.32f);
         int base = fill == palette.control() ? palette.appearance().controlEnd() : fill;
-        var pressedFace = buttonFace(fill, base, 0.09f);
-        var pressed = new LayerDrawable(new Drawable[] {
-                new InsetDrawable(shape(ColorUtils.blendARGB(fill, Color.BLACK, 0.22f)),
-                        0, dp(2), 0, 0),
-                new InsetDrawable(pressedFace, 0, dp(2), 0, dp(1))});
-        if (depressed) {
-            return pressed;
-        }
         var raisedFace = buttonFace(fill, base, 0.26f);
+        var pressedFace = buttonFace(fill, base, 0.09f);
+        int depth = dp(2);
         var raised = new LayerDrawable(new Drawable[] {
-                shape(ColorUtils.blendARGB(fill, Color.BLACK, 0.43f)),
-                new InsetDrawable(raisedFace, 0, 0, 0, dp(3))});
+                shape(edge), new InsetDrawable(raisedFace, 0, 0, 0, depth)});
         var states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, pressed);
+        states.addState(new int[] {android.R.attr.state_pressed},
+                new InsetDrawable(pressedFace, 0, depth, 0, 0));
         states.addState(new int[0], raised);
         return states;
     }
