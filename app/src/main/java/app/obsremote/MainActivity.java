@@ -54,6 +54,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import okhttp3.HttpUrl;
 
@@ -65,6 +66,8 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private static final int PROGRAM_FRAME = 0xFF7D1D24;
     private static final long[] RECONNECT_DELAYS_MS = {1000, 2000, 4000};
     private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
+    private static final String VOLUME_STEP = "volumeStep";
+    private static final int[] VOLUME_STEP_TENTHS = {1, 5, 10};
     private static final String LIGHT_THEME = "lightTheme";
     private static final Uri PROJECT_URL = Uri.parse("https://github.com/biokarlson/obs-remote-android");
 
@@ -98,6 +101,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private boolean collectionChanging;
     private boolean sceneBusy;
     private boolean doubleTapControls;
+    private int volumeStepIndex;
     private View pendingTapTarget;
     private Drawable pendingTapForeground;
     private long firstTapAt;
@@ -156,6 +160,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         obs = new ObsConnection(this);
         profiles = new ConnectionProfiles(preferences);
         doubleTapControls = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
+        int savedVolumeStep = preferences.getInt(VOLUME_STEP, 0);
+        volumeStepIndex = savedVolumeStep >= 0 && savedVolumeStep < VOLUME_STEP_TENTHS.length
+                ? savedVolumeStep : 0;
 
         LinearLayout screen = column();
         screen.setBackground(screenBackground());
@@ -324,6 +331,11 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         add(connection, connectionButton, 14);
 
         addTapSettings();
+        LinearLayout mixerSettings = section(settings, "Шаг громкости", 16);
+        addChoices(mixerSettings, volumeStepIndex, index -> {
+            volumeStepIndex = index;
+            preferences.edit().putInt(VOLUME_STEP, index).apply();
+        }, "0,1 дБ", "0,5 дБ", "1 дБ");
         LinearLayout appearance = section(settings, "Тема", 16);
         addChoices(appearance, "Тёмная", "Светлая", !light, dark -> changeTheme(!dark));
         history = section(settings, "Последние подключения", 16);
@@ -413,16 +425,28 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private void addChoices(LinearLayout body, String firstLabel, String secondLabel,
                             boolean firstSelected, Consumer<Boolean> onChanged) {
+        addChoices(body, firstSelected ? 0 : 1, index -> onChanged.accept(index == 0),
+                firstLabel, secondLabel);
+    }
+
+    private void addChoices(LinearLayout body, int selected, IntConsumer onChanged, String... labels) {
         RadioGroup choices = new RadioGroup(this);
         choices.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton first = radioButton(firstLabel);
-        RadioButton second = radioButton(secondLabel);
-        choices.addView(first, new RadioGroup.LayoutParams(0, -2, 1));
-        choices.addView(second, new RadioGroup.LayoutParams(0, -2, 1));
-        choices.check(firstSelected ? first.getId() : second.getId());
-        choices.setOnCheckedChangeListener((group, checkedId) ->
-                onChanged.accept(checkedId == first.getId()));
+        for (String label : labels) {
+            choices.addView(radioButton(label), new RadioGroup.LayoutParams(0, -2, 1));
+        }
+        choices.check(choices.getChildAt(selected).getId());
+        choices.setOnCheckedChangeListener((group, checkedId) -> {
+            View checked = group.findViewById(checkedId);
+            if (checked != null) {
+                onChanged.accept(group.indexOfChild(checked));
+            }
+        });
         add(body, choices, 0);
+    }
+
+    int volumeStepTenths() {
+        return VOLUME_STEP_TENTHS[volumeStepIndex];
     }
 
     private RadioButton radioButton(String label) {
@@ -1534,17 +1558,27 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         styleControlBackground(button, buttonSurface(fill));
     }
 
+    void styleCompactButton(Button button) {
+        button.setGravity(Gravity.CENTER);
+        button.setTextColor(palette.text());
+        styleControlBackground(button, insetButtonSurface(palette.control(), 24));
+        button.setPadding(0, 0, 0, 0);
+    }
+
     void styleIconButton(ImageButton button, int fill, int color) {
         button.setImageTintList(ColorStateList.valueOf(color));
         styleIconBackground(button, fill);
     }
 
     void styleIconBackground(ImageButton button, int fill) {
-        int difference = dp(ICON_TOUCH_SIZE) - dp(ICON_BUTTON_SIZE);
-        int inset = difference / 2;
-        styleControlBackground(button, new InsetDrawable(buttonSurface(fill),
-                inset, inset, difference - inset, difference - inset));
+        styleControlBackground(button, insetButtonSurface(fill, ICON_BUTTON_SIZE));
         button.setPadding(0, 0, 0, 0);
+    }
+
+    private Drawable insetButtonSurface(int fill, float visibleSize) {
+        int difference = dp(ICON_TOUCH_SIZE) - dp(visibleSize);
+        int inset = difference / 2;
+        return new InsetDrawable(buttonSurface(fill), inset, inset, difference - inset, difference - inset);
     }
 
     private void styleControlBackground(View button, Drawable fill) {

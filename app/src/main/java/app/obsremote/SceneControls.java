@@ -553,12 +553,11 @@ final class SceneControls {
         }
 
         private void addVolumeButton(LinearLayout row, Button button, String description, int direction) {
-            button.setTextSize(20);
-            ui.styleButton(button, ui.palette.control(), ui.palette.text());
-            button.setPadding(0, 0, 0, 0);
-            ui.describeButton(button, description + " на 0,1 дБ · " + name);
+            button.setTextSize(14);
+            ui.styleCompactButton(button);
+            ui.describeButton(button, description + " · " + name);
             button.setOnClickListener(view -> stepVolume(direction));
-            row.addView(button, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+            row.addView(button, ui.iconButtonSize());
         }
 
         private double displayedVolumeDb() {
@@ -577,7 +576,8 @@ final class SceneControls {
                 return;
             }
             double current = displayedVolumeDb();
-            double step = (Math.round(current * VOLUME_STEPS_PER_DB) + direction) / (double) VOLUME_STEPS_PER_DB;
+            double step = (Math.round(current * VOLUME_STEPS_PER_DB) + direction * ui.volumeStepTenths())
+                    / (double) VOLUME_STEPS_PER_DB;
             double next = direction < 0 ? Math.max(SILENT_DB, step)
                     : current <= SILENT_DB ? 1 - ZERO_DB_POSITION
                     : Math.min(MAX_VOLUME_POSITION - ZERO_DB_POSITION, step);
