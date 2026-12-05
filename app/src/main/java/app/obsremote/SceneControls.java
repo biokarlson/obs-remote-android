@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -32,6 +33,8 @@ final class SceneControls {
     private static final float SOURCE_TEXT_SIZE = 12.8f;
     private static final int ZERO_DB_POSITION = 60;
     private static final int MAX_VOLUME_POSITION = 86;
+    private static final double SILENT_DB = -100;
+    private static final int VOLUME_STEPS_PER_DB = 10;
     private static final String MONITOR_OFF = "OBS_MONITORING_TYPE_NONE";
     private static final String MONITOR_ONLY = "OBS_MONITORING_TYPE_MONITOR_ONLY";
     private static final String MONITOR_AND_OUTPUT = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT";
@@ -281,7 +284,7 @@ final class SceneControls {
                         audioDone();
                         return;
                     }
-                    audio.db = data.optDouble("inputVolumeDb", -100);
+                    audio.db = data.optDouble("inputVolumeDb", SILENT_DB);
                     audios.put(audio.name, audio);
                     audio.refreshMonitor();
                     int revision = audio.muteRevision;
@@ -450,20 +453,22 @@ final class SceneControls {
         final SceneDrafts.Key volumeKey;
         final LinearLayout view = ui.column();
         final SeekBar slider = volumeSlider();
+        final Button quieter = ui.button("−");
+        final Button louder = ui.button("+");
         final TextView value = ui.text("", SOURCE_TEXT_SIZE, ui.palette.muted(), true);
         final ProgressBar meter = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
         final ImageButton monitor = ui.iconButton(R.drawable.ic_control_headphones, "Прослушка");
         final ImageButton mute = ui.iconButton(R.drawable.ic_control_volume_on, "Выключить звук");
         final Runnable sendVolume = this::sendVolume;
-        double db = -100;
+        double db = SILENT_DB;
         double peak;
         Boolean muted;
         String monitorType;
         boolean dragging;
-        boolean volumeBusy;
         boolean muteBusy;
         boolean monitorBusy;
-        boolean volumeQueued;
+        Double queuedVolumeDb;
+        Double sentVolumeDb;
         int volumeRevision;
         int muteRevision;
         int monitorRevision;
@@ -492,8 +497,11 @@ final class SceneControls {
 
             LinearLayout volume = new LinearLayout(ui);
             volume.setGravity(Gravity.CENTER_VERTICAL);
+            volume.setClipChildren(false);
+            addVolumeButton(volume, quieter, "Уменьшить громкость", -1);
             slider.setContentDescription("Громкость · " + name);
             volume.addView(slider, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
+            addVolumeButton(volume, louder, "Увеличить громкость", 1);
             value.setMinWidth(ui.dp(53));
             value.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             volume.addView(value);
@@ -518,21 +526,22 @@ final class SceneControls {
                     ui.clearPendingTap();
                     dragging = true;
                     main.removeCallbacks(sendVolume);
+                    renderVolume();
                 }
 
                 @Override public void onStopTrackingTouch(SeekBar bar) {
                     dragging = false;
-                    if (volumeQueued) {
+                    if (queuedVolumeDb != null) {
                         sendVolume();
                     } else {
-                        render();
+                        renderVolume();
                     }
                 }
 
                 @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                     if (fromUser) {
-                        volumeQueued = true;
-                        showDb(progress == 0 ? -100 : progress - ZERO_DB_POSITION);
+                        queuedVolumeDb = progress == 0 ? SILENT_DB : progress - ZERO_DB_POSITION;
+                        renderVolume();
                         if (!dragging) {
                             main.removeCallbacks(sendVolume);
                             main.postDelayed(sendVolume, 180);
@@ -543,14 +552,60 @@ final class SceneControls {
             render();
         }
 
-        void render() {
-            double displayedDb = (Double) effective(volumeKey, db);
-            if (!dragging && !volumeQueued) {
+        private void addVolumeButton(LinearLayout row, Button button, String description, int direction) {
+            button.setTextSize(20);
+            ui.styleButton(button, ui.palette.control(), ui.palette.text());
+            button.setPadding(0, 0, 0, 0);
+            ui.describeButton(button, description + " на 0,1 дБ · " + name);
+            button.setOnClickListener(view -> stepVolume(direction));
+            row.addView(button, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        }
+
+        private double displayedVolumeDb() {
+            if (queuedVolumeDb != null) {
+                return queuedVolumeDb;
+            }
+            if (sentVolumeDb != null) {
+                return sentVolumeDb;
+            }
+            return (Double) effective(volumeKey, db);
+        }
+
+        private void stepVolume(int direction) {
+            ui.clearPendingTap();
+            if (audios.get(name) != this || dragging || !ui.canEditScene()) {
+                return;
+            }
+            double current = displayedVolumeDb();
+            double step = (Math.round(current * VOLUME_STEPS_PER_DB) + direction) / (double) VOLUME_STEPS_PER_DB;
+            double next = direction < 0 ? Math.max(SILENT_DB, step)
+                    : current <= SILENT_DB ? 1 - ZERO_DB_POSITION
+                    : Math.min(MAX_VOLUME_POSITION - ZERO_DB_POSITION, step);
+            if (Double.compare(current, next) == 0) {
+                return;
+            }
+            queuedVolumeDb = next;
+            renderVolume();
+            main.removeCallbacks(sendVolume);
+            sendVolume();
+        }
+
+        private void renderVolume() {
+            double displayedDb = displayedVolumeDb();
+            if (!dragging) {
                 slider.setProgress((int) Math.max(0,
                         Math.min(MAX_VOLUME_POSITION, Math.round(displayedDb + ZERO_DB_POSITION))));
-                showDb(displayedDb);
             }
-            slider.setEnabled(!volumeBusy);
+            showDb(displayedDb);
+            slider.setEnabled(sentVolumeDb == null);
+            quieter.setEnabled(!dragging && displayedDb > SILENT_DB);
+            louder.setEnabled(!dragging && displayedDb < MAX_VOLUME_POSITION - ZERO_DB_POSITION);
+            quieter.setAlpha(quieter.isEnabled() ? 1f : 0.76f);
+            louder.setAlpha(louder.isEnabled() ? 1f : 0.76f);
+        }
+
+        void render() {
+            renderVolume();
             Boolean displayedMute = (Boolean) effective(muteKey, muted);
             boolean silent = Boolean.TRUE.equals(displayedMute);
             mute.setEnabled(displayedMute != null && !muteBusy);
@@ -574,7 +629,7 @@ final class SceneControls {
         }
 
         void showDb(double db) {
-            value.setText(db <= -100 ? "−∞ дБ" : String.format(Locale.getDefault(), "%.1f дБ", db));
+            value.setText(db <= SILENT_DB ? "−∞ дБ" : String.format(Locale.getDefault(), "%.1f дБ", db));
         }
 
         private void refreshMonitor() {
@@ -671,39 +726,37 @@ final class SceneControls {
         }
 
         private void sendVolume() {
-            if (audios.get(name) != this || volumeBusy) {
+            if (audios.get(name) != this || sentVolumeDb != null || queuedVolumeDb == null || dragging) {
                 return;
             }
-            int position = slider.getProgress();
-            double target = position == 0 ? -100 : position - ZERO_DB_POSITION;
-            JSONObject args = position == 0 ? json("inputName", name, "inputVolumeMul", 0)
+            double target = queuedVolumeDb;
+            queuedVolumeDb = null;
+            JSONObject args = target <= SILENT_DB ? json("inputName", name, "inputVolumeMul", 0)
                     : json("inputName", name, "inputVolumeDb", target);
             if (!ui.canEditScene()) {
-                volumeQueued = false;
-                render();
+                renderVolume();
                 return;
             }
             if (staging) {
-                volumeQueued = false;
                 stage(volumeKey, db, target, args);
-                render();
+                renderVolume();
                 return;
             }
             int version = volumeRevision;
-            volumeBusy = true;
-            slider.setEnabled(false);
+            sentVolumeDb = target;
+            renderVolume();
             obs.request("SetInputVolume", args, (data, error) -> {
                 if (audios.get(name) != this) {
                     return;
                 }
-                volumeQueued = false;
-                volumeBusy = false;
+                sentVolumeDb = null;
                 if (error == null && volumeRevision == version) {
                     db = target;
                 } else if (error != null) {
                     ui.showMessage(error);
                 }
-                render();
+                renderVolume();
+                sendVolume();
             });
         }
     }
