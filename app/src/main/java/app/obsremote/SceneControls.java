@@ -84,6 +84,7 @@ final class SceneControls {
     }
 
     private void refresh() {
+        ui.clearPendingTap();
         if (monitorDialog != null) {
             monitorDialog.dismiss();
             monitorDialog = null;
@@ -121,6 +122,7 @@ final class SceneControls {
                 VideoRow videoRow = videos.get(new ItemKey(data.optString("sceneName"),
                         data.optLong("sceneItemId", -1)));
                 if (videoRow != null) {
+                    ui.clearPendingTap(videoRow.toggle);
                     videoRow.revision++;
                     videoRow.enabled = data.optBoolean("sceneItemEnabled");
                     videoRow.render();
@@ -142,6 +144,7 @@ final class SceneControls {
                         audio.volumeRevision++;
                         audio.db = data.optDouble("inputVolumeDb", audio.db);
                     } else if (type.equals("InputMuteStateChanged")) {
+                        ui.clearPendingTap(audio.mute);
                         audio.muteRevision++;
                         audio.muted = data.optBoolean("inputMuted");
                     } else {
@@ -365,36 +368,41 @@ final class SceneControls {
             toggle.setImageTintList(null);
             view.setOnClickListener(row -> toggle.performClick());
             toggle.setOnClickListener(view -> {
-                if (videos.get(key) != this || busy || !ui.canEditScene()) {
-                    render();
-                    return;
+                if (videos.get(key) == this && !busy && ui.canEditScene()) {
+                    int version = revision;
+                    ui.tapSceneControl(toggle, () -> toggleVisibility(version));
                 }
-                boolean next = !displayedEnabled();
-                JSONObject args = json("sceneName", key.owner(), "sceneItemId", key.id(),
-                        "sceneItemEnabled", next);
-                if (staging) {
-                    stage(editKey, enabled, next, args);
-                    render();
-                    return;
-                }
-                busy = true;
-                toggle.setEnabled(false);
-                int version = revision;
-                obs.request("SetSceneItemEnabled", args, (data, error) -> {
-                    if (videos.get(key) != this) {
-                        return;
-                    }
-                    busy = false;
-                    if (error == null && version == revision) {
-                        enabled = next;
-                    } else if (error != null) {
-                        ui.showMessage(error);
-                        refreshSoon();
-                    }
-                    render();
-                });
             });
             render();
+        }
+
+        private void toggleVisibility(int version) {
+            if (videos.get(key) != this || busy || version != revision || !ui.canEditScene()) {
+                return;
+            }
+            boolean next = !displayedEnabled();
+            JSONObject args = json("sceneName", key.owner(), "sceneItemId", key.id(),
+                    "sceneItemEnabled", next);
+            if (staging) {
+                stage(editKey, enabled, next, args);
+                render();
+                return;
+            }
+            busy = true;
+            toggle.setEnabled(false);
+            obs.request("SetSceneItemEnabled", args, (data, error) -> {
+                if (videos.get(key) != this) {
+                    return;
+                }
+                busy = false;
+                if (error == null && version == revision) {
+                    enabled = next;
+                } else if (error != null) {
+                    ui.showMessage(error);
+                    refreshSoon();
+                }
+                render();
+            });
         }
 
         private boolean displayedEnabled() {
@@ -491,10 +499,23 @@ final class SceneControls {
             volume.addView(value);
             ui.add(view, volume, 0);
 
-            monitor.setOnClickListener(view -> toggleMonitor());
-            mute.setOnClickListener(view -> sendMute());
+            monitor.setOnClickListener(view -> {
+                ui.clearPendingTap();
+                toggleMonitor();
+            });
+            mute.setOnClickListener(view -> {
+                if (audios.get(name) == this && mute.isEnabled() && ui.canEditScene()) {
+                    int version = muteRevision;
+                    ui.tapSceneControl(mute, () -> {
+                        if (version == muteRevision) {
+                            sendMute();
+                        }
+                    });
+                }
+            });
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onStartTrackingTouch(SeekBar bar) {
+                    ui.clearPendingTap();
                     dragging = true;
                     main.removeCallbacks(sendVolume);
                 }

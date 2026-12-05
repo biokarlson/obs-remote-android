@@ -77,7 +77,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private final List<String> scenes = new ArrayList<>();
     private final Handler connectionHandler = new Handler(Looper.getMainLooper());
     private final Runnable retryConnection = () -> startConnection(this.automaticAttempt);
-    private final Runnable clearSceneTap = this::clearSceneTap;
+    private final Runnable clearPendingTap = this::clearPendingTap;
     private ObsConnection obs;
     private ConnectionProfiles profiles;
     private ConnectionProfiles.Profile target;
@@ -97,9 +97,10 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private boolean settingsOpen;
     private boolean collectionChanging;
     private boolean sceneBusy;
-    private boolean doubleTapScenes;
-    private FrameLayout pendingSceneTile;
-    private long firstSceneTapAt;
+    private boolean doubleTapControls;
+    private View pendingTapTarget;
+    private Drawable pendingTapForeground;
+    private long firstTapAt;
     private String currentScene = "";
     private String previewScene = "";
     private String studioTapScene = "";
@@ -154,7 +155,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         palette = AppPalette.create(this, light);
         obs = new ObsConnection(this);
         profiles = new ConnectionProfiles(preferences);
-        doubleTapScenes = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
+        doubleTapControls = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
 
         LinearLayout screen = column();
         screen.setBackground(screenBackground());
@@ -273,7 +274,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         add(content, dashboard, 0);
         thumbnails = new SceneThumbnails(obs);
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
-            clearSceneTap();
+            clearPendingTap();
             thumbnails.schedule();
         });
         LinearLayout scenesCard = dashboardCard(0);
@@ -322,7 +323,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         connectionButton.setOnClickListener(view -> toggleConnection());
         add(connection, connectionButton, 14);
 
-        addSceneTapSettings();
+        addTapSettings();
         LinearLayout appearance = section(settings, "Тема", 16);
         addChoices(appearance, "Тёмная", "Светлая", !light, dark -> changeTheme(!dark));
         history = section(settings, "Последние подключения", 16);
@@ -399,13 +400,14 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         add(settings, footer, 16);
     }
 
-    private void addSceneTapSettings() {
-        LinearLayout body = section(settings, "Переключение сцен", 16);
-        add(body, text("В обычном режиме", 12, palette.muted(), false), 0);
-        addChoices(body, "Двойное", "Одинарное", doubleTapScenes, doubleTap -> {
-            doubleTapScenes = doubleTap;
+    private void addTapSettings() {
+        LinearLayout body = section(settings, "Подтверждение нажатием", 16);
+        add(body, text("Сцены в обычном режиме, видимость источников и мьют в микшере",
+                12, palette.muted(), false), 0);
+        addChoices(body, "Двойное", "Одинарное", doubleTapControls, doubleTap -> {
+            doubleTapControls = doubleTap;
             getPreferences(MODE_PRIVATE).edit().putBoolean(DOUBLE_TAP_SCENES, doubleTap).apply();
-            clearSceneTap();
+            clearPendingTap();
         });
     }
 
@@ -622,7 +624,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     @Override
     protected void onStop() {
-        clearSceneTap();
+        clearPendingTap();
         studioTapScene = "";
         boolean hasSession = connected || connecting || retryScheduled;
         resumeConnection = hasSession || !settingsOpen;
@@ -1027,7 +1029,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     }
 
     private void renderScenes() {
-        clearSceneTap();
+        clearPendingTap();
         if (sceneConfirmDialog != null) {
             sceneConfirmDialog.dismiss();
             sceneConfirmDialog = null;
@@ -1135,38 +1137,52 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         if (!canEditScene() || !scenes.contains(scene)) {
             return;
         }
-        AccessibilityManager accessibility = getSystemService(AccessibilityManager.class);
-        boolean touchExploration = accessibility != null && accessibility.isTouchExplorationEnabled();
         if (Boolean.TRUE.equals(studioMode)) {
-            tapStudioScene(scene, touchExploration);
+            clearPendingTap();
+            tapStudioScene(scene, touchExplorationEnabled());
             return;
         }
-        if (!doubleTapScenes) {
-            selectScene(scene);
-            return;
-        }
-        if (touchExploration) {
-            confirmSceneAction(scene, "Переключить сцену?", "Переключить", () -> selectScene(scene));
-            return;
-        }
+        runTap(tile, scene, "Переключить сцену?", "Переключить", () -> selectScene(scene));
+    }
+
+    void tapSceneControl(View control, Runnable action) {
+        studioTapScene = "";
+        runTap(control, control.getContentDescription(), "Изменить состояние?", "Подтвердить", action);
+    }
+
+    private boolean touchExplorationEnabled() {
+        AccessibilityManager accessibility = getSystemService(AccessibilityManager.class);
+        return accessibility != null && accessibility.isTouchExplorationEnabled();
+    }
+
+    private void runTap(View target, CharSequence label, String title, String button, Runnable action) {
         long now = SystemClock.uptimeMillis();
         int timeout = ViewConfiguration.getDoubleTapTimeout();
-        boolean confirmed = pendingSceneTile == tile && now - firstSceneTapAt <= timeout;
-        clearSceneTap();
-        if (confirmed) {
-            selectScene(scene);
+        boolean confirmed = pendingTapTarget == target && now - firstTapAt <= timeout;
+        clearPendingTap();
+        if (!doubleTapControls || confirmed) {
+            action.run();
+        } else if (touchExplorationEnabled()) {
+            confirmSceneAction(label, title, button, action);
         } else {
-            pendingSceneTile = tile;
-            firstSceneTapAt = now;
-            tile.setBackground(shape(palette.muted()));
-            connectionHandler.postDelayed(clearSceneTap, timeout);
+            pendingTapTarget = target;
+            pendingTapForeground = target.getForeground();
+            firstTapAt = now;
+            var outline = shape(Color.TRANSPARENT);
+            outline.setStroke(dp(2), palette.accent());
+            target.setForeground(pendingTapForeground == null ? outline
+                    : new LayerDrawable(new Drawable[] {pendingTapForeground, outline}));
+            connectionHandler.postDelayed(clearPendingTap, timeout);
         }
     }
 
-    private void confirmSceneAction(String scene, String title, String button, Runnable action) {
+    private void confirmSceneAction(CharSequence label, String title, String button, Runnable action) {
+        if (sceneConfirmDialog != null) {
+            sceneConfirmDialog.dismiss();
+        }
         sceneConfirmDialog = new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage(scene)
+                .setMessage(label)
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton(button, (dialog, which) -> action.run())
                 .create();
@@ -1234,11 +1250,18 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         });
     }
 
-    private void clearSceneTap() {
-        connectionHandler.removeCallbacks(clearSceneTap);
-        if (pendingSceneTile != null) {
-            pendingSceneTile.setBackground(shape(palette.control()));
-            pendingSceneTile = null;
+    void clearPendingTap(View target) {
+        if (pendingTapTarget == target) {
+            clearPendingTap();
+        }
+    }
+
+    void clearPendingTap() {
+        connectionHandler.removeCallbacks(clearPendingTap);
+        if (pendingTapTarget != null) {
+            pendingTapTarget.setForeground(pendingTapForeground);
+            pendingTapTarget = null;
+            pendingTapForeground = null;
         }
     }
 
@@ -1571,7 +1594,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     @Override
     protected void onDestroy() {
         cancelRetry();
-        clearSceneTap();
+        clearPendingTap();
         if (sceneConfirmDialog != null) {
             sceneConfirmDialog.dismiss();
         }
