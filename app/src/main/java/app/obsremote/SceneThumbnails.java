@@ -36,7 +36,13 @@ final class SceneThumbnails {
 
     void bind(String name, ImageView view) {
         tiles.put(name, view);
-        view.setImageBitmap(frames.get(name));
+        Bitmap frame = frames.get(name);
+        if (frame == null) {
+            // setImageBitmap(null) leaves a drawable, which would skip the screenshot request.
+            view.setImageDrawable(null);
+        } else {
+            view.setImageBitmap(frame);
+        }
         view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop,
                                         oldRight, oldBottom) -> schedule());
     }
