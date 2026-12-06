@@ -23,9 +23,11 @@ import org.json.JSONObject;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static app.obsremote.ObsConnection.json;
 
@@ -47,6 +49,7 @@ final class SceneControls {
     private final Runnable reload = this::refresh;
     private final Map<ItemKey, VideoRow> videos = new LinkedHashMap<>();
     private final Map<String, AudioRow> audios = new LinkedHashMap<>();
+    private final Set<String> compactAudio = new HashSet<>();
     final SceneDrafts drafts = new SceneDrafts();
     private String scene = "";
     private boolean staging;
@@ -452,6 +455,8 @@ final class SceneControls {
         final SceneDrafts.Key monitorKey;
         final SceneDrafts.Key volumeKey;
         final LinearLayout view = ui.column();
+        final LinearLayout volume = new LinearLayout(ui);
+        final TextView title;
         final SeekBar slider = volumeSlider();
         final Button quieter = ui.button("−");
         final Button louder = ui.button("+");
@@ -465,6 +470,7 @@ final class SceneControls {
         Boolean muted;
         String monitorType;
         boolean dragging;
+        boolean compact;
         boolean muteBusy;
         boolean monitorBusy;
         Double queuedVolumeDb;
@@ -481,9 +487,15 @@ final class SceneControls {
             LinearLayout header = new LinearLayout(ui);
             header.setGravity(Gravity.CENTER_VERTICAL);
             header.setClipChildren(false);
-            TextView title = ui.text(name, SOURCE_TEXT_SIZE, ui.palette.text(), true);
-            title.setMaxLines(2);
+            title = ui.text(name, SOURCE_TEXT_SIZE, ui.palette.text(), true);
+            title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            title.setMinHeight(ui.dp(48));
             title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setOnClickListener(clicked -> {
+                if (audios.get(name) == this) {
+                    ui.tapSceneControl(title, this::toggleCompact);
+                }
+            });
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             meter.setMax(60);
             meter.setProgressTintList(ColorStateList.valueOf(ui.palette.accent()));
@@ -495,7 +507,6 @@ final class SceneControls {
             header.addView(mute, ui.iconButtonSize());
             ui.add(view, header, 0);
 
-            LinearLayout volume = new LinearLayout(ui);
             volume.setGravity(Gravity.CENTER_VERTICAL);
             volume.setClipChildren(false);
             addVolumeButton(volume, quieter, "Уменьшить громкость", -1);
@@ -549,7 +560,32 @@ final class SceneControls {
                     }
                 }
             });
+            setCompact(compactAudio.contains(name));
             render();
+        }
+
+        private void toggleCompact() {
+            if (audios.get(name) != this) {
+                return;
+            }
+            if (compact) {
+                compactAudio.remove(name);
+            } else {
+                compactAudio.add(name);
+            }
+            setCompact(!compact);
+            render();
+        }
+
+        private void setCompact(boolean collapsed) {
+            compact = collapsed;
+            title.setMaxLines(compact ? 1 : 2);
+            ui.describeButton(title, (compact ? "Развернуть канал · " : "Свернуть канал · ") + name);
+            volume.setVisibility(compact ? View.GONE : View.VISIBLE);
+            var meterSize = (LinearLayout.LayoutParams) meter.getLayoutParams();
+            meterSize.width = ui.dp(compact ? 38 : 54);
+            meterSize.height = ui.dp(compact ? 4 : 6);
+            meter.setLayoutParams(meterSize);
         }
 
         private void addVolumeButton(LinearLayout row, Button button, String description, int direction) {
@@ -615,7 +651,7 @@ final class SceneControls {
                     : silent ? "Включить звук" : "Выключить звук") + " · " + name);
             int muteBackground = displayedMute == null ? ui.palette.control()
                     : silent ? ui.palette.redControl() : ui.palette.greenControl();
-            ui.styleIconButton(mute, muteBackground, ui.palette.text());
+            ui.styleMixerIcon(mute, muteBackground, ui.palette.text(), compact);
 
             String displayedMonitor = (String) effective(monitorKey, monitorType);
             boolean listening = MONITOR_ONLY.equals(displayedMonitor)
@@ -624,8 +660,8 @@ final class SceneControls {
             monitor.setSelected(listening);
             ui.describeButton(monitor, (displayedMonitor == null ? "Статус прослушки неизвестен"
                     : listening ? "Отключить прослушку в OBS" : "Включить прослушку в OBS") + " · " + name);
-            ui.styleIconButton(monitor, listening ? ui.palette.accent() : ui.palette.control(),
-                    listening ? ui.palette.background() : ui.palette.text());
+            ui.styleMixerIcon(monitor, listening ? ui.palette.accent() : ui.palette.control(),
+                    listening ? ui.palette.background() : ui.palette.text(), compact);
         }
 
         void showDb(double db) {

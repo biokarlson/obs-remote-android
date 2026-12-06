@@ -68,6 +68,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     private static final String DOUBLE_TAP_SCENES = "doubleTapScenes";
     private static final String VOLUME_STEP = "volumeStep";
     private static final int[] VOLUME_STEP_TENTHS = {1, 5, 10};
+    private static final int DEFAULT_VOLUME_STEP_INDEX = 1;
     private static final String LIGHT_THEME = "lightTheme";
     private static final Uri PROJECT_URL = Uri.parse("https://github.com/biokarlson/obs-remote-android");
 
@@ -160,9 +161,9 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
         obs = new ObsConnection(this);
         profiles = new ConnectionProfiles(preferences);
         doubleTapControls = preferences.getBoolean(DOUBLE_TAP_SCENES, true);
-        int savedVolumeStep = preferences.getInt(VOLUME_STEP, 0);
+        int savedVolumeStep = preferences.getInt(VOLUME_STEP, DEFAULT_VOLUME_STEP_INDEX);
         volumeStepIndex = savedVolumeStep >= 0 && savedVolumeStep < VOLUME_STEP_TENTHS.length
-                ? savedVolumeStep : 0;
+                ? savedVolumeStep : DEFAULT_VOLUME_STEP_INDEX;
 
         LinearLayout screen = column();
         screen.setBackground(screenBackground());
@@ -414,7 +415,7 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
 
     private void addTapSettings() {
         LinearLayout body = section(settings, "Подтверждение нажатием", 16);
-        add(body, text("Сцены в обычном режиме, видимость источников и мьют в микшере",
+        add(body, text("Сцены в обычном режиме, видимость источников, мьют и сворачивание каналов",
                 12, palette.muted(), false), 0);
         addChoices(body, "Двойное", "Одинарное", doubleTapControls, doubleTap -> {
             doubleTapControls = doubleTap;
@@ -1568,6 +1569,18 @@ public final class MainActivity extends Activity implements ObsConnection.Listen
     void styleIconButton(ImageButton button, int fill, int color) {
         button.setImageTintList(ColorStateList.valueOf(color));
         styleIconBackground(button, fill);
+    }
+
+    void styleMixerIcon(ImageButton button, int fill, int color, boolean compact) {
+        button.setScaleType(compact ? ImageView.ScaleType.CENTER_INSIDE : ImageView.ScaleType.CENTER);
+        if (!compact) {
+            styleIconButton(button, fill, color);
+            return;
+        }
+        button.setImageTintList(ColorStateList.valueOf(color));
+        styleControlBackground(button, insetButtonSurface(fill, ICON_BUTTON_SIZE / 2));
+        int iconInset = (dp(ICON_TOUCH_SIZE) - dp(16)) / 2;
+        button.setPadding(iconInset, iconInset, iconInset, iconInset);
     }
 
     void styleIconBackground(ImageButton button, int fill) {
